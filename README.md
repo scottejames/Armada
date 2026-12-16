@@ -16,6 +16,14 @@ The board fits an 80-column terminal: Session (named once, its subagents under i
 
 Keys: arrows pick a row, `d` or Enter show or hide the panel, `q` quit, `h` show or hide finished agents and ended sessions, `p` next project, `a` all projects.
 
+## Beside the chat
+`/armada` in Claude Code opens a pane beside the chat with one line per running agent: session, agent, status and how long, context, and what it's doing. It asks `armada sessions --json` every 2 seconds while the pane is open (nothing runs while it's closed), so it always agrees with the board. The mod is in `mod/armada-panel/`; to install it for every session:
+```
+claude plugin marketplace add ~/Projects/Armada
+claude plugin install armada-panel
+```
+It's read from this folder, so edits arrive with `/reload-plugins`. Remove with `claude plugin uninstall armada-panel` and `claude plugin marketplace remove armada`. Its tests: `claude plugin test mod/armada-panel`.
+
 ## Tokens
 The Ctx column shows how full each session's and subagent's context is; the panel adds the exact count and the tokens it has written. They come from Claude Code's own transcripts (`~/.claude/projects/`), since hooks don't report tokens: Armada reads only the counts in each response, never the text, and stores nothing. Ctx is a percentage when the model's window is known (Opus 5.5: 1M), yellow at 70% and red at 85%; for other models it's the token count. A subagent's task comes from the small `.meta.json` file Claude Code keeps beside its transcript. Set `ARMADA_CONTEXT_LIMIT` (in tokens) to use your own window. Forked subagents start with their parent's context, so they begin near its size.
 
@@ -66,6 +74,7 @@ Sessions already open pick it up when restarted.
 ## Develop
 ```
 uv run pytest
+claude plugin test mod/armada-panel
 ```
 
 See [CHANGELOG.md](CHANGELOG.md) for what has changed and [TODO.md](TODO.md) for what is planned. MIT licensed.

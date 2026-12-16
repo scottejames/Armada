@@ -13,7 +13,7 @@ Plan from a look at similar open-source tools (agents-observe, Claude-Code-Agent
 - [x] **`armada install` / `armada uninstall`**: shows the exact `settings.json` change and asks before writing it.
 
 ## Then (if the board proves useful)
-- [ ] **A panel beside the chat** (level 2): the same events shown in a Claude Code plugin panel, one line per running agent.
+- [x] **A panel beside the chat** (level 2): `/armada` opens a pane, one line per running agent.
 - [x] **Label by the work, not only the start folder:** `Fami…→Armada` in the Session cell, "Working in" in the panel.
 
 ## Not doing

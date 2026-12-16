@@ -3,3 +3,6 @@ __pycache__/
 .pytest_cache/
 dist/
 *.egg-info/
+
+# written by Claude Code when it loads the mod
+mod/armada-panel/.claude-plugin/types/

@@ -1,5 +1,6 @@
 """armada: the board.  armada log: the stream.  armada sessions: what's running.  armada alerts: phone alerts."""
 import argparse
+import json
 import re
 import shutil
 import sys
@@ -38,22 +39,41 @@ def stream(project: str | None, since: float) -> None:
         pass
 
 
-def list_sessions(since: float) -> None:
+def list_sessions(since: float, as_json: bool = False) -> None:
     from armada.transcripts import Transcripts, mark_finished
 
-    board = Board()
+    board, transcripts = Board(), Transcripts()
     for r in Tail(LOG_DIR, since=time.time() - since).read():
         board.apply(r)
-    mark_finished(board, Transcripts())
+    mark_finished(board, transcripts)
     labels, now = label_sessions(board.sessions()), time.time()
+    rows = board.rows(hide_finished=True, now=now)
+    if as_json:
+        print(json.dumps(rows_json(rows, labels, transcripts, now), ensure_ascii=False))
+        return
     live = {}
-    for row in board.rows(hide_finished=True, now=now):
+    for row in rows:
         live.setdefault(row.sid, []).append(row)
     if not live:
         print("No sessions running.")
     for sid, rows in live.items():
         agents = ", ".join(r.agent for r in rows if r.aid)
         print(f"{labels[sid]:<20} {shown_status(rows[0], now):<8} {sid}" + (f"   agents: {agents}" if agents else ""))
+
+
+def rows_json(rows, labels: dict[str, str], transcripts, now: float) -> list[dict]:
+    """The board's rows as plain text, cell by cell, for the panel beside the chat."""
+    from armada.board import activity, context_cell, session_cell
+
+    return [{
+        "session": str(session_cell(labels.get(r.sid, r.proj), r.work, 40)),
+        "agent": r.agent,
+        "subagent": bool(r.aid),
+        "status": shown_status(r, now),
+        "for": ago(now - r.since),
+        "ctx": str(context_cell(transcripts.get(r.sid, r.aid))),
+        "activity": str(activity(r)),
+    } for r in rows]
 
 
 def watch_alerts(wait: float, dry_run: bool) -> None:
@@ -119,6 +139,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     lp.add_argument("--since", type=parse_since, default=parse_since("10m"), help="look back first, e.g. 1h (default 10m)")
     sp = sub.add_parser("sessions", help="list running sessions")
     sp.add_argument("--since", type=parse_since, default=HISTORY_HOURS * 3600)
+    sp.add_argument("--json", action="store_true", help="one JSON list of running agents (for the panel)")
     ap_ = sub.add_parser("alerts", help="send phone alerts (with notify) while this runs")
     ap_.add_argument("--wait", type=parse_since, default=parse_since("5m"),
                      help="alert when Claude has waited for you this long (default 5m)")
@@ -136,7 +157,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.cmd == "log":
         stream(args.project, args.since)
     elif args.cmd == "sessions":
-        list_sessions(args.since)
+        list_sessions(args.since, args.json)
     elif args.cmd == "alerts":
         watch_alerts(args.wait, args.dry_run)
     elif args.cmd in ("install", "uninstall"):

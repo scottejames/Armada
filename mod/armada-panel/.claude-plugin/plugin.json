@@ -1,0 +1,6 @@
+{
+  "name": "armada-panel",
+  "version": "0.1.0",
+  "description": "Armada beside the chat: one line per running Claude Code agent, across every session",
+  "types": "./types/index.d.ts"
+}

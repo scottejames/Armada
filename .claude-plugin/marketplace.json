@@ -1,0 +1,5 @@
+{
+  "name": "armada",
+  "owner": { "name": "Scott James" },
+  "plugins": [{ "name": "armada-panel", "source": "./mod/armada-panel" }]
+}

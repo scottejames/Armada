@@ -222,3 +222,20 @@ def test_detail_panel_follows_the_selected_row_and_toggles(tmp_path, monkeypatch
         assert panel.display
 
     run_board(ArmadaApp(), check)
+
+
+def test_sessions_json_gives_each_running_agent_as_the_board_writes_it(tmp_path, monkeypatch, capsys):
+    from armada import cli
+
+    monkeypatch.setattr(cli, "LOG_DIR", tmp_path)
+    write_events(tmp_path,
+                 ("s1", "UserPromptSubmit", {"proj": "FamilyBrain", "cwd": "~/Projects/FamilyBrain"}),
+                 ("s1", "PreToolUse", {"proj": "FamilyBrain", "tool": "Edit", "tid": "t1",
+                                       "what": "~/Projects/Armada/x.py"}),
+                 ("s1", "PreToolUse", {"proj": "FamilyBrain", "agent": "household", "aid": "a1", "tool": "Bash",
+                                       "tid": "t2", "what": "ls"}))
+    cli.list_sessions(3600, as_json=True)
+    rows = json.loads(capsys.readouterr().out)
+    assert rows[0] == {"session": "FamilyBrain→Armada", "agent": "main", "subagent": False, "status": "working",
+                       "for": "0s", "ctx": "", "activity": "Edit ~/Projects/Armada/x.py"}
+    assert (rows[1]["agent"], rows[1]["subagent"], rows[1]["activity"]) == ("household", True, "Bash ls")

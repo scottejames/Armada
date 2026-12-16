@@ -3,6 +3,7 @@
 What changed in Armada, newest first.
 
 ## Unreleased
+- **A panel beside the chat** (`mod/armada-panel/`, a Claude Code mod): `/armada` opens a pane with one line per running agent, refreshed every 2 seconds from `armada sessions --json` while it's open. `armada sessions --json` is new, giving each row as the board writes it.
 - **`armada install` / `armada uninstall`:** add or remove Armada's hook in `~/.claude/settings.json`. Shows the exact change, asks first, keeps a backup, writes all at once, and touches only Armada's own entries. Running install twice changes nothing.
 - **Label by the work:** when a session's latest file step is in a sibling project folder, its Session cell shows both (`Fami…→Armada`) and the panel says where it's working. The hook now records the start folder's path (home as `~`) on session start, prompts and subagent start.
 - **Subagents finish on Claude Code's own record:** a subagent is done as soon as its `.meta.json` says `"finished": true`, on the board, in alerts and in `armada sessions`. The handback and 10 silent minutes stay as fallbacks.
