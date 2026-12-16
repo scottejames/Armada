@@ -1,6 +1,9 @@
 import json
 
-from armada.board import usage_cells
+from rich.console import Console
+
+from armada.board import activity, context_cell, detail
+from armada.store import Row
 from armada.transcripts import Transcripts, Usage, apply_line, tokens
 
 
@@ -79,13 +82,50 @@ def test_window_known_by_model_or_set_by_hand(monkeypatch):
 
 def test_tokens():
     assert [tokens(n) for n in (0, 999, 1234, 9999, 143_456, 1_200_000)] == ["0", "999", "1.2k", "10.0k", "143k", "1.2M"]
+    assert tokens(1_000_000) == "1M"
 
 
-def test_usage_cells_colour_as_context_fills():
-    cell = lambda ctx: usage_cells(Usage(model="claude-opus-5-5", context=ctx, outputs={"m": 52_000}))
-    text, out = cell(153_000)
-    assert (str(text), text.style, out) == ("153k 15%", "", "52k")
-    assert cell(700_000)[0].style == "yellow"
-    assert cell(900_000)[0].style == "bold red"
-    assert str(usage_cells(Usage(model="other", context=5000, outputs={"m": 1}))[0]) == "5.0k"
-    assert usage_cells(None) == usage_cells(Usage())
+def test_context_cell_is_a_percentage_coloured_as_it_fills_or_else_tokens():
+    cell = lambda ctx: context_cell(Usage(model="claude-opus-5-5", context=ctx, outputs={"m": 1}))
+    assert (str(cell(153_000)), cell(153_000).style) == ("15%", "")
+    assert cell(700_000).style == "yellow" and cell(900_000).style == "bold red"
+    assert str(context_cell(Usage(model="other", context=5000, outputs={"m": 1}))) == "5.0k"
+    assert str(context_cell(None)) == str(context_cell(Usage())) == ""
+
+
+def test_activity_is_the_step_now_or_the_last_one_done():
+    row = Row("s1", "Drawer", "main", status="working", doing="Bash npm test")
+    assert str(activity(row)) == "Bash npm test"
+    row.doing = ""
+    assert str(activity(row)) == "thinking…"
+    row.status, row.last, row.last_ms = "waiting", "Edit ~/x.ts", 40
+    assert str(activity(row)) == "✓ Edit ~/x.ts  0.0s"
+    row.last_fail = True
+    assert str(activity(row)) == "✗ Edit ~/x.ts failed"
+
+
+def test_subagent_task_comes_from_its_meta_file(tmp_path):
+    main = session_file(tmp_path)
+    main.write_text("")
+    sub = main.parent / "s1" / "subagents" / "agent-a1.jsonl"
+    sub.parent.mkdir(parents=True)
+    sub.write_text(response("x1", 1, 1, 1))
+    t = Transcripts(tmp_path)
+    assert t.task("s1", "a1") == ""  # no meta file yet
+    (sub.parent / "agent-a1.meta.json").write_text(json.dumps({"description": "Write tests", "finished": False}))
+    assert t.task("s1", "a1") == "Write tests" and t.task("s1", "") == ""
+
+
+def test_detail_lays_out_the_row_as_labelled_lines():
+    row = Row("s1abcdef99", "Drawer", "builder", aid="a1", status="working", doing="Bash npm test",
+              tools=3, failed=1, started=0, since=0, seen=0)
+    row.recent.extend([(0, "Read a", 10, False), (1, "Bash b", None, True)])
+    usage = Usage(model="claude-opus-5-5", context=190_000, outputs={"m": 59_000})
+    console = Console(width=80, record=True)
+    console.print(detail(row, "Drawer", usage, "Write tests", now=12))
+    text = " ".join(console.export_text().split())  # compare words, not column spacing
+    for expected in ("Drawer · builder (subagent) working 12s", "Task Write tests", "Doing Bash npm test",
+                     "Steps 3 done, 1 failed", "Context 190k of 1M (19%)", "Written 59k tokens",
+                     "Session s1abcdef… folder Drawer"):
+        assert expected in text
+    assert text.index("✗ Bash b") < text.index("✓ Read a")  # newest first

@@ -8,7 +8,8 @@ Plan from a look at similar open-source tools (agents-observe, Claude-Code-Agent
 - [x] **Tidy rows that never finish.** A subagent is done after `SubagentHandback`, or quiet (and hidden) after 10 silent minutes.
 - [x] **Alerts**: waiting for you, stalled, failure bursts, through `notify`, from the board or `armada alerts`; one sender at a time.
 - [x] **Tokens and context per session and agent**, read from the session transcripts (counts only): context % on each row (known windows only), yellow then red as it fills.
-- [ ] **Select an agent or subagent and see more about what it's doing** (Scott's request): pick a row and open a detail view: its task (a subagent's description), its steps in order with durations and failures, what's running now, tool counts, and tokens and context once step 3 is in. Also subagents shown under the agent that started them. Note: each subagent's `subagents/agent-<id>.meta.json` holds its description, the parent's tool call id and a `finished` flag, a better done signal than the handback.
+- [x] **Select an agent or subagent and see more about what it's doing** (Scott's request): the detail panel under the board, with the board cut to 80 columns.
+- [ ] **Better done signal:** each subagent's `.meta.json` has a `finished` flag; use it alongside the handback.
 - [ ] **`armada install` / `armada uninstall`**: shows the exact `settings.json` change and asks before writing it.
 - [ ] **`armada stats`**: counts, failures and typical durations per project and tool over 7 days.
 

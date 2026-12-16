@@ -70,7 +70,8 @@ def test_board_shows_sessions_agents_and_hides_finished(tmp_path, monkeypatch):
         app = ArmadaApp()
         async with app.run_test() as pilot:
             rows = cells(app)
-            assert ["Drawer", "  ↳ builder", "working", "Bash npm test"] in [r[:4] for r in rows]
+            assert ["", "↳ builder", "working"] in [r[:3] for r in rows]  # session named once, on its first row
+            assert any(r[1] == "↳ builder" and r[-1] == "Bash npm test" for r in rows)
             assert not any("reviewer" in r[1] for r in rows)  # finished: hidden by default
             assert any(r[0] == "Armada" and r[2] == "waiting" for r in rows)
             await pilot.press("h")
@@ -78,7 +79,7 @@ def test_board_shows_sessions_agents_and_hides_finished(tmp_path, monkeypatch):
             await pilot.press("p")  # first project alphabetically: Armada
             assert {r[0] for r in cells(app)} == {"Armada"}
             await pilot.press("a")
-            assert {r[0] for r in cells(app)} == {"Armada", "Drawer"}
+            assert {r[0] for r in cells(app)} == {"Armada", "Drawer", ""}
 
     asyncio.run(run())
 
@@ -179,6 +180,45 @@ def test_board_shows_context_and_output_tokens(tmp_path, monkeypatch):
     session_file(tmp_path / "claude").write_text(response("m1", 2, 150_000, 4_200))
 
     async def check(app, pilot):
-        assert cells(app)[0][-2:] == ["150k 15%", "4.2k"]
+        assert cells(app)[0][4] == "15%"
+
+    run_board(ArmadaApp(), check)
+
+
+def test_board_fits_80_columns_and_cuts_long_steps(tmp_path, monkeypatch):
+    monkeypatch.setattr(board_module, "LOG_DIR", tmp_path)
+    write_events(tmp_path, ("s1", "PreToolUse", {"proj": "AVeryLongProjectName", "tool": "Bash", "tid": "t1",
+                                                 "what": "cd /tmp/somewhere/very/long && " + "x" * 90}))
+
+    async def run():
+        app = ArmadaApp()
+        async with app.run_test(size=(80, 30)):
+            table = app.query_one(DataTable)
+            assert table.virtual_size.width <= 80  # nothing off the right edge
+            row = cells(app)[0]
+            assert row[0] == "AVeryLongPr…" and row[-1].endswith("…")
+        async with ArmadaApp().run_test(size=(120, 30)) as pilot:  # a wider terminal shows more activity
+            assert len(cells(pilot.app)[0][-1]) > len(row[-1])
+
+    asyncio.run(run())
+
+
+def test_detail_panel_follows_the_selected_row_and_toggles(tmp_path, monkeypatch):
+    monkeypatch.setattr(board_module, "LOG_DIR", tmp_path)
+    write_events(tmp_path, ("s1", "UserPromptSubmit", {}),
+                 ("s1", "SubagentStart", {"agent": "builder", "aid": "a1"}),
+                 ("s1", "PreToolUse", {"agent": "builder", "aid": "a1", "tool": "Bash", "tid": "t1", "what": "npm test"}))
+
+    async def check(app, pilot):
+        panel = app.query_one("#detail")
+        assert panel.display and app.shown  # first row shown before anything is picked
+        await pilot.press("down")
+        assert app.selected.endswith("/a1")
+        app.refresh_rows()  # the board redraws every second: the selection stays
+        assert app.selected.endswith("/a1") and app.query_one(DataTable).cursor_row == 1
+        await pilot.press("d")
+        assert not panel.display
+        await pilot.press("enter")
+        assert panel.display
 
     run_board(ArmadaApp(), check)

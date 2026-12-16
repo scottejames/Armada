@@ -12,10 +12,12 @@ armada sessions             # what's running now
 armada alerts               # phone alerts while it runs (--wait 10m, --dry-run)
 ```
 
-On the board: `q` quit, `h` show or hide finished agents and ended sessions, `p` next project, `a` all projects.
+The board fits an 80-column terminal: Session (named once, its subagents under it), Agent, Status, For, Ctx and Activity (what it's doing now, or the last step it finished, ✓ or a red ✗; cut with … to fit, longer on a wider terminal). Below it, a panel shows the selected row in full: a subagent's task, what it's doing, its last step, steps and failures, context, tokens written, its last 5 steps and its session.
+
+Keys: arrows pick a row, `d` or Enter show or hide the panel, `q` quit, `h` show or hide finished agents and ended sessions, `p` next project, `a` all projects.
 
 ## Tokens
-Two columns show, for each session and subagent, how full its context is and how many tokens it has written. They come from Claude Code's own transcripts (`~/.claude/projects/`), since hooks don't report tokens: Armada reads only the counts in each response, never the text, and stores nothing. Context shows a percentage when the model's window is known (Opus 5.5: 1M), turning yellow at 70% and red at 85%; for other models it shows the count only. Set `ARMADA_CONTEXT_LIMIT` (in tokens) to use your own window. Forked subagents start with their parent's context, so they begin near its size.
+The Ctx column shows how full each session's and subagent's context is; the panel adds the exact count and the tokens it has written. They come from Claude Code's own transcripts (`~/.claude/projects/`), since hooks don't report tokens: Armada reads only the counts in each response, never the text, and stores nothing. Ctx is a percentage when the model's window is known (Opus 5.5: 1M), yellow at 70% and red at 85%; for other models it's the token count. A subagent's task comes from the small `.meta.json` file Claude Code keeps beside its transcript. Set `ARMADA_CONTEXT_LIMIT` (in tokens) to use your own window. Forked subagents start with their parent's context, so they begin near its size.
 
 ## Alerts
 The board sends a phone alert, through the `notify` command, when:

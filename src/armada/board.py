@@ -1,38 +1,111 @@
-"""The full-screen board: one row per session and agent, updated in place. Also sends phone alerts."""
+"""The full-screen board: one row per session and agent, fitting 80 columns, with a detail panel for the
+selected row. Also sends phone alerts."""
 import shutil
 import time
 from functools import partial
 
+from rich.console import Group
+from rich.table import Table
 from rich.text import Text
 from textual.app import App, ComposeResult
-from textual.widgets import DataTable, Footer, Header
+from textual.css.query import NoMatches
+from textual.widgets import DataTable, Footer, Header, Static
 
 from armada.alerts import NOTIFY, Alerts, send, take_lock
 from armada.hook import LOG_DIR
-from armada.store import HISTORY_HOURS, Board, Tail, ago, label_sessions, shown_status
+from armada.store import HISTORY_HOURS, Board, Row, Tail, ago, label_sessions, shown_status
 from armada.transcripts import ALARM_AT, WARN_AT, Transcripts, Usage, tokens
 
 STATUS_STYLE = {"working": "bold green", "waiting": "yellow", "idle": "cyan", "done": "dim", "ended": "dim"}
+# Fixed columns, (name, width); Activity takes what's left. DataTable pads each column by one on both sides.
+COLUMNS = [("Session", 12), ("Agent", 12), ("Status", 7), ("For", 4), ("Ctx", 4)]
+MIN_ACTIVITY = 12
 
 
-def usage_cells(usage: Usage | None) -> tuple[Text, str]:
-    """Context as tokens, plus a percentage (yellow, then red, as it fills) when the window is known; output tokens."""
+def fit(text: str | Text, width: int) -> Text:
+    """Cut to the width with … at the end."""
+    text = text.copy() if isinstance(text, Text) else Text(text)
+    text.truncate(width, overflow="ellipsis")
+    return text
+
+
+def activity_width(screen_width: int) -> int:
+    used = sum(w + 2 for _, w in COLUMNS) + 2 + 1  # Activity's own padding, and the scrollbar
+    return max(MIN_ACTIVITY, screen_width - used)
+
+
+def step(label: str, ms: float | None, failed: bool) -> Text:
+    """A finished step: ✓ or a red ✗, then the step and how long it took."""
+    out = Text()
+    out.append("✗ " if failed else "✓ ", style="bold red" if failed else "green")
+    out.append(label)
+    out.append(" failed" if failed else (f"  {ms / 1000:.1f}s" if ms is not None else ""), style="dim")
+    return out
+
+
+def activity(row: Row) -> Text:
+    """What it's doing now, or (dimmed) the last thing it finished."""
+    if row.status == "working" and row.doing:
+        return Text(row.doing)
+    if row.status == "working":
+        return Text("thinking…", style="italic")
+    if row.last:
+        return Text.assemble(step(row.last, row.last_ms, row.last_fail), style="dim")
+    return Text("")
+
+
+def context_cell(usage: Usage | None) -> Text:
+    """A percentage when the window is known (yellow, then red, as it fills), otherwise tokens."""
     if usage is None or not usage.outputs:
-        return Text(""), ""
+        return Text("")
     share = usage.share()
     if share is None:
-        return Text(tokens(usage.context)), tokens(usage.output)
+        return Text(tokens(usage.context))
     style = "bold red" if share >= ALARM_AT else "yellow" if share >= WARN_AT else ""
-    return Text(f"{tokens(usage.context)} {share:.0%}", style=style), tokens(usage.output)
+    return Text(f"{share:.0%}", style=style)
+
+
+def detail(row: Row, label: str, usage: Usage | None, task: str, now: float) -> Group:
+    """The selected row, laid out as label/value rows. Values wrap to the panel's width; recent steps are cut."""
+    grid = Table.grid(padding=(0, 2))
+    grid.add_column(style="bold", no_wrap=True)
+    grid.add_column(overflow="fold")
+    status = shown_status(row, now)
+    head = Text(f"{label} · {row.agent}" + (" (subagent)" if row.aid else ""), style="bold")
+    head.append(f"   {status} {ago(now - row.since)}", style=STATUS_STYLE.get(status, "dim"))
+    if task:
+        grid.add_row("Task", task)
+    if row.status == "working":
+        grid.add_row("Doing", row.doing or Text("thinking…", style="italic"))
+    if row.last:
+        grid.add_row("Last done", step(row.last, row.last_ms, row.last_fail))
+    grid.add_row("Steps", f"{row.tools} done, {row.failed} failed")
+    if usage is not None and usage.outputs:
+        window, share = usage.window(), usage.share()
+        grid.add_row("Context", f"{tokens(usage.context)} of {tokens(window)} ({share:.0%})" if window
+                     else f"{tokens(usage.context)} tokens (window unknown for this model)")
+        grid.add_row("Written", f"{tokens(usage.output)} tokens")
+    for i, (t, what, ms, failed) in enumerate(reversed(row.recent)):
+        line = Text.assemble((time.strftime("%H:%M:%S", time.localtime(t)) + "  ", "dim"), step(what, ms, failed))
+        line.no_wrap, line.overflow = True, "ellipsis"
+        grid.add_row("Recent" if i == 0 else "", line)
+    started = time.strftime("%H:%M", time.localtime(row.started)) if row.started else "?"
+    grid.add_row("Session", f"{row.sid[:8]}…  folder {row.proj}, started {started}")
+    return Group(head, grid)
 
 
 class ArmadaApp(App):
     TITLE = "Armada"
+    CSS = """
+    DataTable { height: 1fr; }
+    #detail { height: auto; max-height: 60%; border-top: solid $accent; padding: 0 1; }
+    """
     BINDINGS = [
         ("q", "quit", "Quit"),
-        ("h", "toggle_finished", "Show/hide finished"),
-        ("p", "next_project", "Next project"),
-        ("a", "all_projects", "All projects"),
+        ("d", "toggle_detail", "Detail"),
+        ("h", "toggle_finished", "Finished"),
+        ("p", "next_project", "Project"),
+        ("a", "all_projects", "All"),
     ]
 
     def __init__(self, project: str | None = None, history_hours: float = HISTORY_HOURS, alerts: bool = True):
@@ -44,16 +117,23 @@ class ArmadaApp(App):
         self.can_send = alerts and bool(shutil.which(NOTIFY))
         self.alert_lock, self.last_alert = None, ""
         self.transcripts = Transcripts()
+        self.selected: str | None = None  # row key, "<session>/<agent id>", kept across refreshes
+        self.show_detail, self.width = True, 0
+        self.shown: dict[str, tuple[Row, str]] = {}  # row key -> (row, session label) as last drawn
 
     def compose(self) -> ComposeResult:
         yield Header()
         yield DataTable(cursor_type="row", zebra_stripes=True)
+        yield Static(id="detail")
         yield Footer()
 
     def on_mount(self) -> None:
-        self.query_one(DataTable).add_columns("Session", "Agent", "Status", "Doing now", "For", "Last done", "Tools", "Context", "Out")
         self.refresh_rows()
         self.set_interval(1.0, self.refresh_rows)
+
+    def on_resize(self) -> None:
+        if self.width:  # only once the board has been drawn
+            self.refresh_rows()
 
     def refresh_rows(self) -> None:
         for r in self.tail.read():
@@ -62,30 +142,55 @@ class ArmadaApp(App):
         labels = label_sessions(self.state.sessions())
         self.check_alerts(labels, now)
         table = self.query_one(DataTable)
+        wide = activity_width(self.size.width)
+        if wide != self.width:  # first draw, or the terminal was resized
+            table.clear(columns=True)
+            for name, w in COLUMNS:
+                table.add_column(name, width=w)
+            table.add_column("Activity", width=wide)
+            self.width = wide
+        keep = self.selected
         table.clear()
+        self.shown, last_sid = {}, None
         for row in self.state.rows(self.project, self.hide_finished, now):
+            key, label = f"{row.sid}/{row.aid}", labels.get(row.sid, row.proj)
             status = shown_status(row, now)
-            if row.status == "working" and not row.doing:
-                doing = Text("thinking…", style="italic")
-            else:
-                doing = Text(row.doing)
-            last = Text(row.last)
-            if row.last_ms is not None:
-                last.append(f" {row.last_ms / 1000:.1f}s", style="dim")
-            if row.last_fail:
-                last.append(" failed", style="bold red")
             table.add_row(
-                labels.get(row.sid, row.proj),
-                ("  ↳ " if row.aid else "") + row.agent,
+                fit(label if row.sid != last_sid else "", 12),
+                fit(("↳ " if row.aid else "") + row.agent, 12),
                 Text(status, style=STATUS_STYLE.get(status, "dim")),
-                doing,
                 ago(now - row.since),
-                last,
-                str(row.tools),
-                *usage_cells(self.transcripts.get(row.sid, row.aid)),
+                context_cell(self.transcripts.get(row.sid, row.aid)),
+                fit(activity(row), wide),
+                key=key,
             )
+            self.shown[key], last_sid = (row, label), row.sid
+        if keep in self.shown:
+            table.move_cursor(row=table.get_row_index(keep), animate=False)
+        self.selected = keep if keep in self.shown else None
+        self.show_selected(now)
         self.sub_title = " · ".join(filter(None, [
             self.project or "all projects", "hiding finished" if self.hide_finished else "", self.alert_note()]))
+
+    def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
+        if event.row_key.value in self.shown:
+            self.selected = event.row_key.value
+            self.show_selected(time.time())
+
+    def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
+        self.action_toggle_detail()  # Enter
+
+    def show_selected(self, now: float) -> None:
+        try:
+            panel = self.query_one("#detail", Static)
+        except NoMatches:  # a late cursor message while the board closes
+            return
+        picked = self.shown.get(self.selected or "") or next(iter(self.shown.values()), None)
+        panel.display = self.show_detail and picked is not None
+        if panel.display:
+            row, label = picked
+            panel.update(detail(row, label, self.transcripts.get(row.sid, row.aid),
+                                self.transcripts.task(row.sid, row.aid), now))
 
     def check_alerts(self, labels: dict[str, str], now: float) -> None:
         """Work out due alerts every refresh; send them only while this armada holds the send lock."""
@@ -105,6 +210,10 @@ class ArmadaApp(App):
             return f"alerts: no {NOTIFY} command"
         note = "alerts on" if self.alert_lock else "alerts sent by another armada"
         return note + (f" · last: {self.last_alert}" if self.last_alert else "")
+
+    def action_toggle_detail(self) -> None:
+        self.show_detail = not self.show_detail
+        self.show_selected(time.time())
 
     def action_toggle_finished(self) -> None:
         self.hide_finished = not self.hide_finished

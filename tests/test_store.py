@@ -185,3 +185,14 @@ def test_failures_are_recorded_and_pruned_after_an_hour():
         b.apply(ev(t + 1, "PostToolUseFailure", tool="Bash", tid=f"t{t}", what="x", fail=True))
     b.apply(ev(4002, "PostToolUse", tool="Bash", tid="ok", what="x"))  # a success adds nothing
     assert rows_by_agent(b)["main"].fails == [4001]
+
+
+def test_rows_keep_their_last_five_steps_failures_and_start():
+    b = Board()
+    for i in range(7):
+        b.apply(ev(10 + i, "PreToolUse", tool="Bash", tid=f"t{i}", what=f"step {i}"))
+        b.apply(ev(10.5 + i, "PostToolUseFailure" if i == 6 else "PostToolUse", tool="Bash", tid=f"t{i}",
+                   what=f"step {i}", fail=i == 6))
+    r = rows_by_agent(b)["main"]
+    assert [s[1] for s in r.recent] == [f"Bash step {i}" for i in range(2, 7)]
+    assert r.recent[-1][3] is True and (r.failed, r.started) == (1, 10)

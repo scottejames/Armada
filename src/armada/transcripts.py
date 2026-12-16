@@ -58,6 +58,7 @@ class Transcripts:
         self.usage: dict[tuple[str, str], Usage] = {}
         self.paths: dict[tuple[str, str], Path] = {}
         self.pos: dict[Path, int] = {}
+        self.tasks: dict[Path, str] = {}
 
     def _path(self, sid: str, aid: str) -> Path | None:
         key = (sid, aid)
@@ -68,6 +69,19 @@ class Transcripts:
                 return None  # not written yet: look again next time
             self.paths[key] = found
         return self.paths[key]
+
+    def task(self, sid: str, aid: str) -> str:
+        """A subagent's task, as its description in the `.meta.json` beside its transcript; "" if unknown."""
+        path = self._path(sid, aid) if aid else None
+        if path is None:
+            return ""
+        if path not in self.tasks:
+            try:
+                meta = json.loads(path.with_name(f"agent-{aid}.meta.json").read_text())
+                self.tasks[path] = str(meta.get("description") or "") if isinstance(meta, dict) else ""
+            except (OSError, ValueError):
+                return ""  # not written yet: try again next time
+        return self.tasks[path]
 
     def get(self, sid: str, aid: str = "") -> Usage | None:
         """The latest counts for a session (aid "") or one of its subagents; None if no transcript is found."""
@@ -91,11 +105,11 @@ class Transcripts:
 
 
 def tokens(n: int) -> str:
-    """1234 -> 1.2k, 143000 -> 143k, 1200000 -> 1.2M."""
+    """1234 -> 1.2k, 143000 -> 143k, 1200000 -> 1.2M, 1000000 -> 1M."""
     if n < 1000:
         return str(n)
     if n < 10_000:
         return f"{n / 1000:.1f}k"
     if n < 1_000_000:
         return f"{n // 1000}k"
-    return f"{n / 1_000_000:.1f}M"
+    return f"{n / 1_000_000:.1f}".removesuffix(".0") + "M"

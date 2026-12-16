@@ -1,6 +1,7 @@
 """Reading Armada's log files and working out who is doing what. No UI here, so it's all testable."""
 import json
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -9,6 +10,7 @@ QUIET_AFTER = 30 * 60  # a session with no event for this long is shown as quiet
 SUBAGENT_QUIET_AFTER = 10 * 60  # a subagent goes quiet sooner, and is then treated as finished
 FAIL_MEMORY = 3600  # how long a row remembers its failed tool calls (for failure alerts)
 HISTORY_HOURS = 12  # how far back the board, the session list and alerts read on start
+RECENT = 5  # steps each row remembers for the detail panel
 HANDBACK = "SubagentHandback"  # a subagent's last tool call: Claude Code doesn't always send SubagentStop
 
 
@@ -28,6 +30,9 @@ class Row:
     seen: float = 0.0
     open: dict = field(default_factory=dict)  # tool_use_id -> (label, start time)
     fails: list = field(default_factory=list)  # times of recent failed tool calls
+    failed: int = 0  # failed tool calls in all
+    started: float = 0.0  # first event seen
+    recent: deque = field(default_factory=lambda: deque(maxlen=RECENT))  # (time, step, ms, failed), oldest first
 
 
 def shown_status(row: Row, now: float) -> str:
@@ -57,7 +62,8 @@ class Board:
         key = (r["sid"], r.get("aid", ""))
         row = self._rows.get(key)
         if row is None and create:
-            row = self._rows[key] = Row(r["sid"], r.get("proj", ""), r.get("agent", "main"), r.get("aid", ""))
+            row = self._rows[key] = Row(r["sid"], r.get("proj", ""), r.get("agent", "main"), r.get("aid", ""),
+                                        started=r.get("t", 0.0))
         return row
 
     def apply(self, r: dict) -> None:
@@ -91,8 +97,10 @@ class Board:
             _, start = row.open.pop(r.get("tid", ""), ("", t))
             if r.get("fail"):
                 row.fails = [f for f in row.fails if t - f < FAIL_MEMORY] + [t]
+                row.failed += 1
             row.last, row.last_fail, row.tools = _label(r), bool(r.get("fail")), row.tools + 1
             row.last_ms = r["ms"] if "ms" in r else (t - start) * 1000
+            row.recent.append((t, row.last, row.last_ms, row.last_fail))
             if row.open:
                 row.doing, row.since = max(row.open.values(), key=lambda v: v[1])
             else:
