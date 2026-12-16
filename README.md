@@ -8,14 +8,25 @@ armada FamilyBrain          # the board, one project only
 armada log                  # every event as it happens (last 10 minutes first)
 armada log Drawer --since 1h
 armada sessions             # what's running now
+armada alerts               # phone alerts while it runs (--wait 10m, --dry-run)
 ```
 
 On the board: `q` quit, `h` show or hide finished agents and ended sessions, `p` next project, `a` all projects.
+
+## Alerts
+`armada alerts` runs in a terminal and sends a phone alert, through the `notify` command, when:
+- Claude has waited for you for 5 minutes (`--wait` to change); once per wait,
+- Claude is working, with no tool or subagent running, but nothing has happened for 15 minutes; once per stall,
+- an agent has 3 failed steps within 5 minutes; at most every 30 minutes.
+
+Alerts name the project and agent, nothing else. Nothing is sent unless `armada alerts` is running. Set `ARMADA_NOTIFY` to use another command (it's given a title and a message); `--dry-run` prints alerts instead.
 
 ## How it works
 1. **A hook** (`src/armada/hook.py`) runs on each Claude Code event: session start and end, each prompt, before and after each tool, subagent start and stop, and stop. It runs in the background (`async`), so it never slows a session, and uses only the standard library, so it starts in about 40 ms.
 2. It appends one JSON line to **that session's own file** in `~/.cache/armada/<session>.jsonl`. Several CLIs can run at once without sharing a file. Files older than 7 days are removed when a session starts.
 3. **The viewer** (`armada`, Textual) reads every file, merges the events in time order and works out each agent's state (`src/armada/store.py`).
+
+Claude Code doesn't send `SubagentStart` or `SubagentStop` for every agent (2.1.348 sent neither for a web-fetch agent), so a subagent also counts as done after its last step, `SubagentHandback`, or once it has been silent for 10 minutes. A session silent for 30 minutes shows as quiet.
 
 A session is labelled by the folder it started in. A session started in one project but working in another shows under the first; the file paths in each line show where it's working.
 

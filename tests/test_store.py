@@ -1,6 +1,6 @@
 import json
 
-from armada.store import Board, Tail, ago, label_sessions, log_line
+from armada.store import Board, Tail, ago, label_sessions, log_line, shown_status
 
 
 def ev(t, ev, sid="s1", proj="Drawer", agent="main", **kw):
@@ -126,3 +126,62 @@ def test_tail_skips_bad_lines(tmp_path):
 def test_tail_since_skips_older_events(tmp_path):
     (tmp_path / "a.jsonl").write_text(json.dumps(ev(1, "Stop")) + "\n" + json.dumps(ev(100, "Stop")) + "\n")
     assert [r["t"] for r in Tail(tmp_path, since=50).read()] == [100]
+
+
+def test_handback_marks_a_subagent_done_when_its_stop_never_comes():
+    b = Board()
+    b.apply(ev(1, "PreToolUse", agent="web-fetch", aid="a1", tool="WebFetch", tid="t1", what="github.com"))
+    b.apply(ev(2, "PostToolUse", agent="web-fetch", aid="a1", tool="WebFetch", tid="t1", what="github.com"))
+    b.apply(ev(3, "PreToolUse", agent="web-fetch", aid="a1", tool="SubagentHandback", tid="t2"))
+    b.apply(ev(4, "PostToolUse", agent="web-fetch", aid="a1", tool="SubagentHandback", tid="t2"))
+    r = rows_by_agent(b)["web-fetch"]
+    assert (r.status, r.since, r.doing) == ("done", 4, "")
+    assert r.tools == 1  # the handback is not counted as a step
+
+
+def test_handback_on_the_main_row_is_an_ordinary_tool():
+    b = Board()
+    b.apply(ev(1, "UserPromptSubmit"))
+    b.apply(ev(2, "PreToolUse", tool="SubagentHandback", tid="t1"))
+    b.apply(ev(3, "PostToolUse", tool="SubagentHandback", tid="t1"))
+    r = rows_by_agent(b)["main"]
+    assert r.status == "working" and r.tools == 1
+
+
+def test_quiet_after_30m_for_a_session_and_10m_for_a_subagent():
+    b = Board()
+    b.apply(ev(0, "UserPromptSubmit"))
+    b.apply(ev(0, "SubagentStart", agent="builder", aid="a1"))
+    rows = rows_by_agent(b)
+    main, sub = rows["main"], rows["builder"]
+    assert shown_status(sub, 600) == "working" and shown_status(sub, 601) == "quiet"
+    assert shown_status(main, 1800) == "working" and shown_status(main, 1801) == "quiet"
+
+
+def test_finished_rows_never_go_quiet():
+    b = Board()
+    b.apply(ev(0, "SubagentStart", agent="builder", aid="a1"))
+    b.apply(ev(1, "SubagentStop", agent="builder", aid="a1"))
+    b.apply(ev(2, "SessionStart", sid="s2"))
+    b.apply(ev(3, "SessionEnd", sid="s2"))
+    assert {shown_status(r, 1e9) for r in b.rows(now=0)} == {"done", "ended"}
+
+
+def test_hiding_finished_hides_quiet_subagents_but_keeps_quiet_sessions():
+    b = Board()
+    b.apply(ev(0, "UserPromptSubmit"))
+    b.apply(ev(0, "SubagentStart", agent="builder", aid="a1"))
+    assert len(b.rows(hide_finished=True, now=601)) == 1
+    assert b.rows(hide_finished=True, now=601)[0].agent == "main"
+    assert len(b.rows(hide_finished=True, now=600)) == 2
+    assert [r.agent for r in b.rows(hide_finished=True, now=1e6)] == ["main"]
+    assert len(b.rows(now=1e6)) == 2
+
+
+def test_failures_are_recorded_and_pruned_after_an_hour():
+    b = Board()
+    for t in (0, 10, 4000):
+        b.apply(ev(t, "PreToolUse", tool="Bash", tid=f"t{t}", what="x"))
+        b.apply(ev(t + 1, "PostToolUseFailure", tool="Bash", tid=f"t{t}", what="x", fail=True))
+    b.apply(ev(4002, "PostToolUse", tool="Bash", tid="ok", what="x"))  # a success adds nothing
+    assert rows_by_agent(b)["main"].fails == [4001]

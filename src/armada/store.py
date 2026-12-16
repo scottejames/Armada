@@ -5,6 +5,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 FINISHED = ("done", "ended")
+QUIET_AFTER = 30 * 60  # a session with no event for this long is shown as quiet
+SUBAGENT_QUIET_AFTER = 10 * 60  # a subagent goes quiet sooner, and is then treated as finished
+FAIL_MEMORY = 3600  # how long a row remembers its failed tool calls (for failure alerts)
+HISTORY_HOURS = 12  # how far back the board, the session list and alerts read on start
+HANDBACK = "SubagentHandback"  # a subagent's last tool call: Claude Code doesn't always send SubagentStop
 
 
 @dataclass
@@ -22,6 +27,20 @@ class Row:
     tools: int = 0
     seen: float = 0.0
     open: dict = field(default_factory=dict)  # tool_use_id -> (label, start time)
+    fails: list = field(default_factory=list)  # times of recent failed tool calls
+
+
+def shown_status(row: Row, now: float) -> str:
+    """The status to show: as logged, or quiet when a running row has gone silent."""
+    if row.status in FINISHED:
+        return row.status
+    return "quiet" if now - row.seen > (SUBAGENT_QUIET_AFTER if row.aid else QUIET_AFTER) else row.status
+
+
+def is_finished(row: Row, now: float) -> bool:
+    """Done, ended, or a subagent gone quiet (its stop never came)."""
+    status = shown_status(row, now)
+    return status in FINISHED or (status == "quiet" and bool(row.aid))
 
 
 def _label(r: dict) -> str:
@@ -65,8 +84,13 @@ class Board:
         elif ev == "PreToolUse":
             row.open[r.get("tid", f"_{t}")] = (_label(r), t)
             row.status, row.doing, row.since = "working", _label(r), t
+        elif ev in ("PostToolUse", "PostToolUseFailure") and row.aid and r.get("tool") == HANDBACK:
+            row.status, row.since, row.doing = "done", t, ""
+            row.open.clear()
         elif ev in ("PostToolUse", "PostToolUseFailure"):
             _, start = row.open.pop(r.get("tid", ""), ("", t))
+            if r.get("fail"):
+                row.fails = [f for f in row.fails if t - f < FAIL_MEMORY] + [t]
             row.last, row.last_fail, row.tools = _label(r), bool(r.get("fail")), row.tools + 1
             row.last_ms = r["ms"] if "ms" in r else (t - start) * 1000
             if row.open:
@@ -74,9 +98,10 @@ class Board:
             else:
                 row.doing, row.since = "", t
 
-    def rows(self, project: str | None = None, hide_finished: bool = False) -> list[Row]:
+    def rows(self, project: str | None = None, hide_finished: bool = False, now: float | None = None) -> list[Row]:
+        now = time.time() if now is None else now
         out = [r for r in self._rows.values()
-               if (not project or r.proj == project) and not (hide_finished and r.status in FINISHED)]
+               if (not project or r.proj == project) and not (hide_finished and is_finished(r, now))]
         return sorted(out, key=lambda r: (r.proj, r.sid, r.aid != "", r.since))
 
     def sessions(self) -> dict[str, str]:

@@ -2,6 +2,10 @@
 
 What changed in Armada, newest first.
 
+## Unreleased
+- **Subagents finish properly.** Claude Code 2.1.348 sent no `SubagentStart` or `SubagentStop` for a web-fetch agent (forked agents did get them), so its row stayed "working" forever. A subagent is now done after its `SubagentHandback` step, and one silent for 10 minutes goes quiet and is hidden with the finished rows.
+- **`armada alerts`**: phone alerts through `notify` when Claude has waited for you (5 minutes by default), Claude stalls with no tool running (15 minutes), or failures bunch up (3 in 5 minutes). Project and agent names only. `--dry-run` prints instead. `armada sessions` now shows silent sessions as quiet, as the board does.
+
 ## 0.1.0 (16 Dec 2026): first version
 - **Hook** (`src/armada/hook.py`): records one JSON line per Claude Code event (session start and end, each prompt, before and after each tool, tool failures, subagent start and stop, stop) to each session's own file in `~/.cache/armada/`. Standard library only, about 40 ms, run in the background (`async`) so it never slows a session. Files older than 7 days are removed when a session starts.
 - **Privacy:** only names and paths are logged: the tool, a file path (home shown as `~`), a command's first line (at most 100 characters), a search pattern, a subagent's type and description, a web page's site name, a skill's name. Never prompts, replies, file contents, edits, tool output, error text, search queries or full URLs. Tested for every tool and event.

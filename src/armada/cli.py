@@ -1,11 +1,12 @@
-"""armada: the board.  armada log: the stream.  armada sessions: what's running."""
+"""armada: the board.  armada log: the stream.  armada sessions: what's running.  armada alerts: phone alerts."""
 import argparse
 import re
+import shutil
 import sys
 import time
 
 from armada.hook import LOG_DIR
-from armada.store import Board, Tail, label_sessions, log_line
+from armada.store import HISTORY_HOURS, Board, Tail, ago, label_sessions, log_line, shown_status
 
 COLOURS = ["cyan", "magenta", "green", "yellow", "blue", "bright_red", "bright_cyan", "bright_magenta"]
 
@@ -41,22 +42,43 @@ def list_sessions(since: float) -> None:
     board = Board()
     for r in Tail(LOG_DIR, since=time.time() - since).read():
         board.apply(r)
-    labels = label_sessions(board.sessions())
+    labels, now = label_sessions(board.sessions()), time.time()
     live = {}
-    for row in board.rows(hide_finished=True):
+    for row in board.rows(hide_finished=True, now=now):
         live.setdefault(row.sid, []).append(row)
     if not live:
         print("No sessions running.")
     for sid, rows in live.items():
         agents = ", ".join(r.agent for r in rows if r.aid)
-        print(f"{labels[sid]:<20} {rows[0].status:<8} {sid}" + (f"   agents: {agents}" if agents else ""))
+        print(f"{labels[sid]:<20} {shown_status(rows[0], now):<8} {sid}" + (f"   agents: {agents}" if agents else ""))
+
+
+def watch_alerts(wait: float, dry_run: bool) -> None:
+    from armada.alerts import NOTIFY, Alerts, Rules, send
+
+    if not dry_run and not shutil.which(NOTIFY):
+        sys.exit(f"armada alerts: can't find the {NOTIFY} command (set ARMADA_NOTIFY, or use --dry-run)")
+    board, alerts = Board(), Alerts(Rules(wait_after=wait))
+    tail = Tail(LOG_DIR, since=time.time() - HISTORY_HOURS * 3600)
+    print(f"Watching for alerts (waiting over {ago(wait)}, stalls, failure bursts). Ctrl+C to stop.", flush=True)
+    try:
+        while True:
+            for r in tail.read():
+                board.apply(r)
+            for title, message in alerts.due(board, label_sessions(board.sessions()), time.time()):
+                sent = "would send" if dry_run else ("sent" if send(title, message) else "FAILED to send")
+                print(f"{time.strftime('%H:%M:%S')}  {sent}: {title}: {message}", flush=True)
+            time.sleep(5)
+    except KeyboardInterrupt:
+        pass
 
 
 def parse(argv: list[str]) -> argparse.Namespace:
     ap = argparse.ArgumentParser(
         prog="armada",
         description="Live view of Claude Code agents and subagents.",
-        epilog="armada [PROJECT] opens the board; armada log [PROJECT] [--since 1h] streams; armada sessions lists.",
+        epilog="armada [PROJECT] opens the board; armada log [PROJECT] [--since 1h] streams; armada sessions lists; "
+               "armada alerts sends phone alerts.",
     )
     sub = ap.add_subparsers(dest="cmd")
     bp = sub.add_parser("board", help="the full-screen board (the default)")
@@ -65,8 +87,12 @@ def parse(argv: list[str]) -> argparse.Namespace:
     lp.add_argument("project", nargs="?", help="only this project (the folder a session started in)")
     lp.add_argument("--since", type=parse_since, default=parse_since("10m"), help="look back first, e.g. 1h (default 10m)")
     sp = sub.add_parser("sessions", help="list running sessions")
-    sp.add_argument("--since", type=parse_since, default=parse_since("12h"))
-    if not argv or argv[0] not in ("board", "log", "sessions", "-h", "--help"):
+    sp.add_argument("--since", type=parse_since, default=HISTORY_HOURS * 3600)
+    ap_ = sub.add_parser("alerts", help="send phone alerts (with notify) while this runs")
+    ap_.add_argument("--wait", type=parse_since, default=parse_since("5m"),
+                     help="alert when Claude has waited for you this long (default 5m)")
+    ap_.add_argument("--dry-run", action="store_true", help="print alerts instead of sending them")
+    if not argv or argv[0] not in ("board", "log", "sessions", "alerts", "-h", "--help"):
         argv = ["board", *argv]  # `armada` and `armada PROJECT` open the board
     return ap.parse_args(argv)
 
@@ -78,6 +104,8 @@ def main(argv: list[str] | None = None) -> None:
         stream(args.project, args.since)
     elif args.cmd == "sessions":
         list_sessions(args.since)
+    elif args.cmd == "alerts":
+        watch_alerts(args.wait, args.dry_run)
     else:
         from armada.board import ArmadaApp
 

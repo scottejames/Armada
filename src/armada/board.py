@@ -6,10 +6,9 @@ from textual.app import App, ComposeResult
 from textual.widgets import DataTable, Footer, Header
 
 from armada.hook import LOG_DIR
-from armada.store import Board, Tail, ago, label_sessions
+from armada.store import HISTORY_HOURS, Board, Tail, ago, label_sessions, shown_status
 
 STATUS_STYLE = {"working": "bold green", "waiting": "yellow", "idle": "cyan", "done": "dim", "ended": "dim"}
-QUIET_AFTER = 30 * 60  # no event for this long: shown as quiet
 
 
 class ArmadaApp(App):
@@ -21,7 +20,7 @@ class ArmadaApp(App):
         ("a", "all_projects", "All projects"),
     ]
 
-    def __init__(self, project: str | None = None, history_hours: float = 12):
+    def __init__(self, project: str | None = None, history_hours: float = HISTORY_HOURS):
         super().__init__()
         self.state = Board()
         self.tail = Tail(LOG_DIR, since=time.time() - history_hours * 3600)
@@ -44,8 +43,8 @@ class ArmadaApp(App):
         labels = label_sessions(self.state.sessions())
         table = self.query_one(DataTable)
         table.clear()
-        for row in self.state.rows(self.project, self.hide_finished):
-            status = "quiet" if now - row.seen > QUIET_AFTER and row.status not in ("done", "ended") else row.status
+        for row in self.state.rows(self.project, self.hide_finished, now):
+            status = shown_status(row, now)
             if row.status == "working" and not row.doing:
                 doing = Text("thinking…", style="italic")
             else:

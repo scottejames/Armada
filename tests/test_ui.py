@@ -64,3 +64,21 @@ def test_board_shows_sessions_agents_and_hides_finished(tmp_path, monkeypatch):
             assert {r[0] for r in cells(app)} == {"Armada", "Drawer"}
 
     asyncio.run(run())
+
+
+def test_alerts_command():
+    args = parse(["alerts", "--wait", "10m", "--dry-run"])
+    assert (args.cmd, args.wait, args.dry_run) == ("alerts", 600, True)
+    default = parse(["alerts"])
+    assert (default.wait, default.dry_run) == (300, False)
+
+
+def test_sessions_list_shows_a_silent_session_as_quiet(tmp_path, monkeypatch, capsys):
+    from armada import cli
+
+    monkeypatch.setattr(cli, "LOG_DIR", tmp_path)
+    with open(tmp_path / "s1.jsonl", "w") as f:
+        f.write(json.dumps({"t": time.time() - 3600, "ev": "UserPromptSubmit", "sid": "s1", "proj": "Drawer",
+                            "agent": "main"}) + "\n")
+    cli.list_sessions(12 * 3600)
+    assert capsys.readouterr().out.split()[:2] == ["Drawer", "quiet"]
