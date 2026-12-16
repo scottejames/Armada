@@ -33,6 +33,14 @@ def no_real_alerts(monkeypatch):
     return sent
 
 
+@pytest.fixture(autouse=True)
+def no_real_transcripts(monkeypatch, tmp_path):
+    """The board reads Claude Code's transcripts: point it at an empty folder."""
+    from armada.transcripts import Transcripts
+
+    monkeypatch.setattr(board_module, "Transcripts", lambda: Transcripts(tmp_path / "claude"))
+
+
 def write_events(folder, *events):
     now = time.time()
     for sid, ev, extra in events:
@@ -161,3 +169,16 @@ def test_board_with_alerts_off_or_no_notify(tmp_path, monkeypatch):
         assert len(cells(app)) == 0  # the board still works
 
     run_board(ArmadaApp(), missing)
+
+
+def test_board_shows_context_and_output_tokens(tmp_path, monkeypatch):
+    from test_transcripts import response, session_file
+
+    monkeypatch.setattr(board_module, "LOG_DIR", tmp_path)
+    write_events(tmp_path, ("s1", "UserPromptSubmit", {}))
+    session_file(tmp_path / "claude").write_text(response("m1", 2, 150_000, 4_200))
+
+    async def check(app, pilot):
+        assert cells(app)[0][-2:] == ["150k 15%", "4.2k"]
+
+    run_board(ArmadaApp(), check)

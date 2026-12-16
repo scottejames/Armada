@@ -10,8 +10,20 @@ from textual.widgets import DataTable, Footer, Header
 from armada.alerts import NOTIFY, Alerts, send, take_lock
 from armada.hook import LOG_DIR
 from armada.store import HISTORY_HOURS, Board, Tail, ago, label_sessions, shown_status
+from armada.transcripts import ALARM_AT, WARN_AT, Transcripts, Usage, tokens
 
 STATUS_STYLE = {"working": "bold green", "waiting": "yellow", "idle": "cyan", "done": "dim", "ended": "dim"}
+
+
+def usage_cells(usage: Usage | None) -> tuple[Text, str]:
+    """Context as tokens, plus a percentage (yellow, then red, as it fills) when the window is known; output tokens."""
+    if usage is None or not usage.outputs:
+        return Text(""), ""
+    share = usage.share()
+    if share is None:
+        return Text(tokens(usage.context)), tokens(usage.output)
+    style = "bold red" if share >= ALARM_AT else "yellow" if share >= WARN_AT else ""
+    return Text(f"{tokens(usage.context)} {share:.0%}", style=style), tokens(usage.output)
 
 
 class ArmadaApp(App):
@@ -31,6 +43,7 @@ class ArmadaApp(App):
         self.alerts = Alerts() if alerts else None
         self.can_send = alerts and bool(shutil.which(NOTIFY))
         self.alert_lock, self.last_alert = None, ""
+        self.transcripts = Transcripts()
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -38,7 +51,7 @@ class ArmadaApp(App):
         yield Footer()
 
     def on_mount(self) -> None:
-        self.query_one(DataTable).add_columns("Session", "Agent", "Status", "Doing now", "For", "Last done", "Tools")
+        self.query_one(DataTable).add_columns("Session", "Agent", "Status", "Doing now", "For", "Last done", "Tools", "Context", "Out")
         self.refresh_rows()
         self.set_interval(1.0, self.refresh_rows)
 
@@ -69,6 +82,7 @@ class ArmadaApp(App):
                 ago(now - row.since),
                 last,
                 str(row.tools),
+                *usage_cells(self.transcripts.get(row.sid, row.aid)),
             )
         self.sub_title = " · ".join(filter(None, [
             self.project or "all projects", "hiding finished" if self.hide_finished else "", self.alert_note()]))

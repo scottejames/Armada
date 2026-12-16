@@ -14,6 +14,9 @@ armada alerts               # phone alerts while it runs (--wait 10m, --dry-run)
 
 On the board: `q` quit, `h` show or hide finished agents and ended sessions, `p` next project, `a` all projects.
 
+## Tokens
+Two columns show, for each session and subagent, how full its context is and how many tokens it has written. They come from Claude Code's own transcripts (`~/.claude/projects/`), since hooks don't report tokens: Armada reads only the counts in each response, never the text, and stores nothing. Context shows a percentage when the model's window is known (Opus 5.5: 1M), turning yellow at 70% and red at 85%; for other models it shows the count only. Set `ARMADA_CONTEXT_LIMIT` (in tokens) to use your own window. Forked subagents start with their parent's context, so they begin near its size.
+
 ## Alerts
 The board sends a phone alert, through the `notify` command, when:
 - Claude has waited for you for 5 minutes; once per wait,
@@ -37,6 +40,8 @@ A session is labelled by the folder it started in. A session started in one proj
 
 ## What's logged, and what isn't
 Logged: time, event, session id, the session's folder name, agent type and id, tool name, how long it took, whether it failed, and a short summary: a file path (home shown as `~`), a command's first line (at most 100 characters), a search pattern, a subagent's type and description, a web page's site name, a skill's name.
+
+Armada also reads token counts from Claude Code's transcripts (see Tokens), and nothing else from them.
 
 Never logged: prompts, Claude's replies, file contents, edits, tool output, error text, search queries or full URLs. `tests/test_hook.py` checks this for every tool and event.
 
