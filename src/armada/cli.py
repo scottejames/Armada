@@ -54,20 +54,44 @@ def list_sessions(since: float) -> None:
 
 
 def watch_alerts(wait: float, dry_run: bool) -> None:
-    from armada.alerts import NOTIFY, Alerts, Rules, send
+    from armada.alerts import HEARTBEAT, NOTIFY, Alerts, Rules, send, take_lock
 
     if not dry_run and not shutil.which(NOTIFY):
         sys.exit(f"armada alerts: can't find the {NOTIFY} command (set ARMADA_NOTIFY, or use --dry-run)")
     board, alerts = Board(), Alerts(Rules(wait_after=wait))
     tail = Tail(LOG_DIR, since=time.time() - HISTORY_HOURS * 3600)
     print(f"Watching for alerts (waiting over {ago(wait)}, stalls, failure bursts). Ctrl+C to stop.", flush=True)
+    beat, lock, told = 0.0, None, False
     try:
         while True:
             for r in tail.read():
                 board.apply(r)
-            for title, message in alerts.due(board, label_sessions(board.sessions()), time.time()):
-                sent = "would send" if dry_run else ("sent" if send(title, message) else "FAILED to send")
+            now, labels = time.time(), label_sessions(board.sessions())
+            first = not alerts.primed
+            if not dry_run and not lock:
+                lock = take_lock(LOG_DIR)
+                if lock and told:
+                    print(f"{time.strftime('%H:%M:%S')}  the other armada stopped: sending alerts from here now", flush=True)
+                elif not lock and not told:
+                    print("Another armada (a board or armada alerts) is sending alerts; this one takes over if it stops.",
+                          flush=True)
+                    told = True
+            for title, message in alerts.due(board, labels, now):
+                if dry_run:
+                    sent = "would send"
+                elif not lock:
+                    sent = "left to the other armada"
+                else:
+                    sent = "sent" if send(title, message) else "FAILED to send"
                 print(f"{time.strftime('%H:%M:%S')}  {sent}: {title}: {message}", flush=True)
+            if first:
+                lines = alerts.watching(board, labels, now)
+                print("Sessions now:" if lines else "No sessions running yet.", *lines, sep="\n  ", flush=True)
+            if now - beat >= HEARTBEAT:
+                if not first:
+                    count = len(alerts.watching(board, labels, now))
+                    print(f"{time.strftime('%H:%M:%S')}  still watching {count} session{'s' * (count != 1)}", flush=True)
+                beat = now
             time.sleep(5)
     except KeyboardInterrupt:
         pass
@@ -83,6 +107,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     sub = ap.add_subparsers(dest="cmd")
     bp = sub.add_parser("board", help="the full-screen board (the default)")
     bp.add_argument("project", nargs="?", help="only this project (the folder a session started in)")
+    bp.add_argument("--no-alerts", dest="alerts", action="store_false", help="don't send phone alerts from the board")
     lp = sub.add_parser("log", help="stream every event as it happens")
     lp.add_argument("project", nargs="?", help="only this project (the folder a session started in)")
     lp.add_argument("--since", type=parse_since, default=parse_since("10m"), help="look back first, e.g. 1h (default 10m)")
@@ -109,7 +134,7 @@ def main(argv: list[str] | None = None) -> None:
     else:
         from armada.board import ArmadaApp
 
-        ArmadaApp(project=args.project).run()
+        ArmadaApp(project=args.project, alerts=args.alerts).run()
 
 
 if __name__ == "__main__":

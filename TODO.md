@@ -6,7 +6,7 @@ Planned work, roughly in order. Nothing here is started.
 Plan from a look at similar open-source tools (agents-observe, Claude-Code-Agent-Monitor, cc-top, claude-code-kanban and others), Dec 2026.
 - [x] **Watch subagents live.** Done: each subagent gets its own row and its tools land there, but Claude Code 2.1.348 sent no `SubagentStart`/`SubagentStop` for a web-fetch agent (forks got both).
 - [x] **Tidy rows that never finish.** A subagent is done after `SubagentHandback`, or quiet (and hidden) after 10 silent minutes.
-- [x] **Alerts** (`armada alerts`): waiting for you, stalled, failure bursts, through `notify`.
+- [x] **Alerts**: waiting for you, stalled, failure bursts, through `notify`, from the board or `armada alerts`; one sender at a time.
 - [ ] **Tokens and context per session and agent**, read from the session transcripts (counts only): context % on each row, a warning near the limit.
 - [ ] **Agent tree and drill-down:** subagents under the agent that started them; Enter opens an agent's timeline.
 - [ ] **`armada install` / `armada uninstall`**: shows the exact `settings.json` change and asks before writing it.

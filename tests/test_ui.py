@@ -24,6 +24,15 @@ def test_commands():
     assert parse(["sessions"]).cmd == "sessions"
 
 
+@pytest.fixture(autouse=True)
+def no_real_alerts(monkeypatch):
+    """The board sends alerts by default: record them here instead of reaching a phone."""
+    sent = []
+    monkeypatch.setattr(board_module, "NOTIFY", "true")  # a command that exists everywhere
+    monkeypatch.setattr(board_module, "send", lambda title, message: sent.append((title, message)) or True)
+    return sent
+
+
 def write_events(folder, *events):
     now = time.time()
     for sid, ev, extra in events:
@@ -82,3 +91,73 @@ def test_sessions_list_shows_a_silent_session_as_quiet(tmp_path, monkeypatch, ca
                             "agent": "main"}) + "\n")
     cli.list_sessions(12 * 3600)
     assert capsys.readouterr().out.split()[:2] == ["Drawer", "quiet"]
+
+
+def test_no_alerts_flag():
+    assert parse([]).alerts is True
+    assert parse(["--no-alerts"]).alerts is False
+    assert parse(["Drawer", "--no-alerts"]).project == "Drawer"
+
+
+def run_board(app, check):
+    async def run():
+        async with app.run_test() as pilot:
+            await check(app, pilot)
+
+    asyncio.run(run())
+
+
+def test_board_sends_a_new_alert_and_shows_it(tmp_path, monkeypatch, no_real_alerts):
+    monkeypatch.setattr(board_module, "LOG_DIR", tmp_path)
+    write_events(tmp_path, ("s1", "UserPromptSubmit", {}), ("s1", "Stop", {}))
+
+    async def check(app, pilot):
+        app.alerts.rules.wait_after = 0
+        assert no_real_alerts == []  # already waiting when the board opened: no alert for this wait
+        assert "alerts on" in app.sub_title
+        write_events(tmp_path, ("s1", "UserPromptSubmit", {}), ("s1", "Stop", {}))
+        app.refresh_rows()
+        await app.workers.wait_for_complete()
+        assert no_real_alerts == [("Claude waiting: Drawer", "Waiting for you for 0s")]
+        app.refresh_rows()
+        assert "last: " in app.sub_title and "Claude waiting: Drawer" in app.sub_title
+
+    run_board(ArmadaApp(), check)
+
+
+def test_board_leaves_alerts_to_the_armada_holding_the_lock(tmp_path, monkeypatch, no_real_alerts):
+    from armada.alerts import take_lock
+
+    monkeypatch.setattr(board_module, "LOG_DIR", tmp_path)
+    other = take_lock(tmp_path)  # another armada is already sending
+    write_events(tmp_path, ("s1", "UserPromptSubmit", {}))
+
+    async def check(app, pilot):
+        app.alerts.rules.wait_after = 0
+        assert "alerts sent by another armada" in app.sub_title
+        write_events(tmp_path, ("s1", "Stop", {}))
+        app.refresh_rows()
+        await app.workers.wait_for_complete()
+        assert no_real_alerts == []
+        other.close()  # the other armada stops: this one takes over
+        app.refresh_rows()
+        assert "alerts on" in app.sub_title
+
+    run_board(ArmadaApp(), check)
+
+
+def test_board_with_alerts_off_or_no_notify(tmp_path, monkeypatch):
+    monkeypatch.setattr(board_module, "LOG_DIR", tmp_path)
+
+    async def off(app, pilot):
+        assert "alerts off" in app.sub_title
+        assert not (tmp_path / "alerts.lock").exists()
+
+    run_board(ArmadaApp(alerts=False), off)
+    monkeypatch.setattr(board_module, "NOTIFY", "no-such-command-armada")
+
+    async def missing(app, pilot):
+        assert "alerts: no no-such-command-armada command" in app.sub_title
+        assert len(cells(app)) == 0  # the board still works
+
+    run_board(ArmadaApp(), missing)

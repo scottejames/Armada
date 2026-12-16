@@ -5,6 +5,7 @@ A live view of what Claude Code is doing, across every session you have open: wh
 ```
 armada                      # the board: one row per session and agent, updated every second
 armada FamilyBrain          # the board, one project only
+armada --no-alerts          # the board without phone alerts
 armada log                  # every event as it happens (last 10 minutes first)
 armada log Drawer --since 1h
 armada sessions             # what's running now
@@ -14,12 +15,16 @@ armada alerts               # phone alerts while it runs (--wait 10m, --dry-run)
 On the board: `q` quit, `h` show or hide finished agents and ended sessions, `p` next project, `a` all projects.
 
 ## Alerts
-`armada alerts` runs in a terminal and sends a phone alert, through the `notify` command, when:
-- Claude has waited for you for 5 minutes (`--wait` to change); once per wait,
+The board sends a phone alert, through the `notify` command, when:
+- Claude has waited for you for 5 minutes; once per wait,
 - Claude is working, with no tool or subagent running, but nothing has happened for 15 minutes; once per stall,
 - an agent has 3 failed steps within 5 minutes; at most every 30 minutes.
 
-Alerts name the project and agent, nothing else. Nothing is sent unless `armada alerts` is running. Set `ARMADA_NOTIFY` to use another command (it's given a title and a message); `--dry-run` prints alerts instead.
+A wait or stall already going on when the board opens doesn't alert; the next one does. The board's subtitle shows whether alerts are on and the last one sent. `armada --no-alerts` turns them off.
+
+`armada alerts` does the same without the board, in a plain terminal (`--wait 10m` to change the wait, `--dry-run` to print instead of send). On start it lists the sessions it sees and marks any whose wait was already going on; every 5 minutes it prints a still-watching line.
+
+Only one armada sends at a time (it holds `~/.cache/armada/alerts.lock`), so two boards, or a board and `armada alerts`, never alert twice; if that one closes, another takes over. Alerts name the project and agent, nothing else, and are only sent while an armada is open. Set `ARMADA_NOTIFY` to use another command (it's given a title and a message).
 
 ## How it works
 1. **A hook** (`src/armada/hook.py`) runs on each Claude Code event: session start and end, each prompt, before and after each tool, subagent start and stop, and stop. It runs in the background (`async`), so it never slows a session, and uses only the standard library, so it starts in about 40 ms.

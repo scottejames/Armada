@@ -1,6 +1,6 @@
 import os
 
-from armada.alerts import Alerts, Rules, send
+from armada.alerts import Alerts, Rules, send, take_lock
 from armada.store import Board
 
 
@@ -149,3 +149,29 @@ def test_send_reports_success_and_failure_and_never_raises(tmp_path):
     assert send("t", "m", script(tmp_path, 1)) is False
     assert send("t", "m", str(tmp_path / "missing")) is False
     assert send("t", "m", "armada-no-such-command") is False
+
+
+def test_watching_lists_sessions_and_marks_a_wait_that_was_already_true_at_start():
+    b = board(ev(0, "UserPromptSubmit"), ev(10, "Stop"),
+              ev(0, "UserPromptSubmit", sid="s2", proj="Armada"), ev(890, "Stop", sid="s2", proj="Armada"),
+              ev(1, "SubagentStart", agent="builder", aid="a1"))
+    labels = {"s1": "Drawer", "s2": "Armada"}
+    a = Alerts()
+    a.due(b, labels, 900)  # Drawer has waited 14m already; Armada only 10s
+    lines = a.watching(b, labels, 900)
+    assert len(lines) == 2  # sessions only, not the subagent
+    drawer = next(line for line in lines if line.startswith("Drawer"))
+    armada = next(line for line in lines if line.startswith("Armada"))
+    assert "waiting 14m" in drawer and "no alert until the next one" in drawer
+    assert "waiting 10s" in armada and "no alert" not in armada  # this one will still alert at 5m
+    assert a.due(b, labels, 890 + 300) == [("Claude waiting: Armada", "Waiting for you for 5m")]
+
+
+def test_only_one_armada_holds_the_send_lock(tmp_path):
+    first = take_lock(tmp_path)
+    assert first is not None
+    assert take_lock(tmp_path) is None  # a second board or armada alerts: not while the first holds it
+    first.close()
+    again = take_lock(tmp_path)
+    assert again is not None
+    again.close()

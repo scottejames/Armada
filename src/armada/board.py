@@ -1,10 +1,13 @@
-"""The full-screen board: one row per session and agent, updated in place."""
+"""The full-screen board: one row per session and agent, updated in place. Also sends phone alerts."""
+import shutil
 import time
+from functools import partial
 
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.widgets import DataTable, Footer, Header
 
+from armada.alerts import NOTIFY, Alerts, send, take_lock
 from armada.hook import LOG_DIR
 from armada.store import HISTORY_HOURS, Board, Tail, ago, label_sessions, shown_status
 
@@ -20,11 +23,14 @@ class ArmadaApp(App):
         ("a", "all_projects", "All projects"),
     ]
 
-    def __init__(self, project: str | None = None, history_hours: float = HISTORY_HOURS):
+    def __init__(self, project: str | None = None, history_hours: float = HISTORY_HOURS, alerts: bool = True):
         super().__init__()
         self.state = Board()
         self.tail = Tail(LOG_DIR, since=time.time() - history_hours * 3600)
         self.project, self.hide_finished = project, True
+        self.alerts = Alerts() if alerts else None
+        self.can_send = alerts and bool(shutil.which(NOTIFY))
+        self.alert_lock, self.last_alert = None, ""
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -41,6 +47,7 @@ class ArmadaApp(App):
             self.state.apply(r)
         now = time.time()
         labels = label_sessions(self.state.sessions())
+        self.check_alerts(labels, now)
         table = self.query_one(DataTable)
         table.clear()
         for row in self.state.rows(self.project, self.hide_finished, now):
@@ -63,7 +70,27 @@ class ArmadaApp(App):
                 last,
                 str(row.tools),
             )
-        self.sub_title = (self.project or "all projects") + (" · hiding finished" if self.hide_finished else "")
+        self.sub_title = " · ".join(filter(None, [
+            self.project or "all projects", "hiding finished" if self.hide_finished else "", self.alert_note()]))
+
+    def check_alerts(self, labels: dict[str, str], now: float) -> None:
+        """Work out due alerts every refresh; send them only while this armada holds the send lock."""
+        if not self.alerts:
+            return
+        if self.can_send and not self.alert_lock:
+            self.alert_lock = take_lock(LOG_DIR)
+        for title, message in self.alerts.due(self.state, labels, now):
+            if self.alert_lock:
+                self.run_worker(partial(send, title, message), thread=True)  # notify can take seconds: off the UI
+                self.last_alert = f"{time.strftime('%H:%M', time.localtime(now))} {title}"
+
+    def alert_note(self) -> str:
+        if not self.alerts:
+            return "alerts off"
+        if not self.can_send:
+            return f"alerts: no {NOTIFY} command"
+        note = "alerts on" if self.alert_lock else "alerts sent by another armada"
+        return note + (f" · last: {self.last_alert}" if self.last_alert else "")
 
     def action_toggle_finished(self) -> None:
         self.hide_finished = not self.hide_finished

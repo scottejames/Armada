@@ -1,17 +1,20 @@
-"""Phone alerts: when an agent waits for you, stalls, or keeps failing. Off unless `armada alerts` runs.
+"""Phone alerts: when an agent waits for you, stalls, or keeps failing. Sent while the board or `armada alerts` runs.
 
 The rules are pure (board state and a clock in, messages out) so they can be tested; sending is a
 separate command, `notify` by default, given a title and one short line. Messages carry project
-and agent names only.
+and agent names only. Only one armada process sends at a time: the one holding the lock.
 """
+import fcntl
 import os
 import shutil
 import subprocess
 from dataclasses import dataclass
+from pathlib import Path
 
-from armada.store import Board, ago
+from armada.store import Board, ago, shown_status
 
 NOTIFY = os.environ.get("ARMADA_NOTIFY", "notify")
+LOCK_NAME = "alerts.lock"
 
 
 @dataclass
@@ -24,6 +27,7 @@ class Rules:
 
 
 FORGET_AFTER = 24 * 3600  # drop the record of an alert sent this long ago
+HEARTBEAT = 5 * 60  # `armada alerts` prints a still-watching line this often
 
 
 class Alerts:
@@ -68,6 +72,19 @@ class Alerts:
         self.primed = True
         return out
 
+    def watching(self, board: Board, labels: dict[str, str], now: float) -> list[str]:
+        """One line per live session: its state, and a note when its current wait or stall won't alert again."""
+        lines = []
+        for row in board.rows(hide_finished=True, now=now):
+            if row.aid:
+                continue
+            line = f"{labels.get(row.sid, row.proj):<24} {shown_status(row, now)} {ago(now - row.since)}"
+            spell = {"waiting": row.since, "working": row.seen}.get(row.status)
+            if (row.sid, "", "stalled" if row.status == "working" else row.status, spell) in self.sent:
+                line += "  (already alerted or already true at start: no alert until the next one)"
+            lines.append(line)
+        return lines
+
 
 def send(title: str, message: str, command: str = NOTIFY) -> bool:
     """Run the notify command; False (never an exception) if it's missing or fails."""
@@ -78,3 +95,17 @@ def send(title: str, message: str, command: str = NOTIFY) -> bool:
         return subprocess.run([path, title, message], capture_output=True, timeout=30).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
+
+
+def take_lock(log_dir: Path):
+    """The send lock, as an open file to keep while sending; None if another armada holds it.
+
+    The lock goes when the file is closed or the process exits, so another armada can take over."""
+    log_dir.mkdir(parents=True, exist_ok=True)
+    f = open(log_dir / LOCK_NAME, "a")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return None
+    return f

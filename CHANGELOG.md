@@ -3,6 +3,8 @@
 What changed in Armada, newest first.
 
 ## Unreleased
+- **The board sends alerts too**, on by default (`--no-alerts` to turn off), with alerts on or off and the last one sent in its subtitle. Only one armada sends at a time, through a lock file, so two boards or a board plus `armada alerts` never alert twice; if that one closes, another takes over.
+- **`armada alerts` shows it's alive:** on start it lists the sessions it watches and marks any already waiting (no alert for that wait); every 5 minutes it prints a still-watching line.
 - **Subagents finish properly.** Claude Code 2.1.348 sent no `SubagentStart` or `SubagentStop` for a web-fetch agent (forked agents did get them), so its row stayed "working" forever. A subagent is now done after its `SubagentHandback` step, and one silent for 10 minutes goes quiet and is hidden with the finished rows.
 - **`armada alerts`**: phone alerts through `notify` when Claude has waited for you (5 minutes by default), Claude stalls with no tool running (15 minutes), or failures bunch up (3 in 5 minutes). Project and agent names only. `--dry-run` prints instead. `armada sessions` now shows silent sessions as quiet, as the board does.
 
