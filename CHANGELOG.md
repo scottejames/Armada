@@ -1,0 +1,12 @@
+# Changelog
+
+What changed in Armada, newest first.
+
+## 0.1.0 (16 Dec 2026): first version
+- **Hook** (`src/armada/hook.py`): records one JSON line per Claude Code event (session start and end, each prompt, before and after each tool, tool failures, subagent start and stop, stop) to each session's own file in `~/.cache/armada/`. Standard library only, about 40 ms, run in the background (`async`) so it never slows a session. Files older than 7 days are removed when a session starts.
+- **Privacy:** only names and paths are logged: the tool, a file path (home shown as `~`), a command's first line (at most 100 characters), a search pattern, a subagent's type and description, a web page's site name, a skill's name. Never prompts, replies, file contents, edits, tool output, error text, search queries or full URLs. Tested for every tool and event.
+- **Several CLIs at once:** one log file per session, so concurrent sessions never share a file. Sessions are labelled by the folder they started in, with a short id when two share a folder.
+- **`armada`**: a full-screen Textual board with one row per session and agent: status (working, thinking, waiting for you, idle, quiet, done, ended), what it's doing now and for how long, its last finished step with duration and failures, and a tool count. Keys: `q` quit, `h` show or hide finished, `p` next project, `a` all projects.
+- **`armada log`**: every event as it happens, one colour per session, failures in red; filter by project, `--since` to look back.
+- **`armada sessions`**: what's running now, with its subagents.
+- 32 tests (`uv run pytest`), including the board's keys through Textual's test pilot.

@@ -1,0 +1,128 @@
+import json
+
+from armada.store import Board, Tail, ago, label_sessions, log_line
+
+
+def ev(t, ev, sid="s1", proj="Drawer", agent="main", **kw):
+    return {"t": t, "ev": ev, "sid": sid, "proj": proj, "agent": agent, **kw}
+
+
+def rows_by_agent(board):
+    return {r.agent: r for r in board.rows()}
+
+
+def test_prompt_then_tool_then_result():
+    b = Board()
+    b.apply(ev(0, "SessionStart"))
+    b.apply(ev(1, "UserPromptSubmit"))
+    b.apply(ev(2, "PreToolUse", tool="Bash", tid="t1", what="npm test"))
+    r = rows_by_agent(b)["main"]
+    assert (r.status, r.doing, r.since) == ("working", "Bash npm test", 2)
+    b.apply(ev(5, "PostToolUse", tool="Bash", tid="t1", what="npm test", ms=2900))
+    r = rows_by_agent(b)["main"]
+    assert r.status == "working" and r.doing == ""
+    assert (r.last, r.last_ms, r.tools) == ("Bash npm test", 2900, 1)
+
+
+def test_stop_means_waiting_for_you():
+    b = Board()
+    b.apply(ev(1, "UserPromptSubmit"))
+    b.apply(ev(9, "Stop"))
+    r = rows_by_agent(b)["main"]
+    assert (r.status, r.since) == ("waiting", 9)
+
+
+def test_subagent_gets_its_own_row_and_finishes():
+    b = Board()
+    b.apply(ev(1, "SubagentStart", agent="builder", aid="a1"))
+    b.apply(ev(2, "PreToolUse", agent="builder", aid="a1", tool="Edit", tid="t1", what="~/x.ts"))
+    rows = rows_by_agent(b)
+    assert rows["builder"].doing == "Edit ~/x.ts"
+    assert "main" not in rows  # a subagent's tools don't land on the main row
+    b.apply(ev(3, "PostToolUse", agent="builder", aid="a1", tool="Edit", tid="t1", what="~/x.ts", ms=40))
+    b.apply(ev(4, "SubagentStop", agent="builder", aid="a1"))
+    assert rows_by_agent(b)["builder"].status == "done"
+
+
+def test_two_subagents_of_one_type_are_two_rows():
+    b = Board()
+    b.apply(ev(1, "SubagentStart", agent="reviewer", aid="a1"))
+    b.apply(ev(1, "SubagentStart", agent="reviewer", aid="a2"))
+    assert len(b.rows()) == 2
+
+
+def test_internal_agent_stop_with_no_start_is_ignored():
+    b = Board()
+    b.apply(ev(1, "SubagentStop", agent="main", aid="internal"))
+    assert b.rows() == []
+
+
+def test_parallel_tools_show_the_newest_still_running():
+    b = Board()
+    b.apply(ev(1, "PreToolUse", tool="Read", tid="t1", what="a"))
+    b.apply(ev(2, "PreToolUse", tool="Read", tid="t2", what="b"))
+    b.apply(ev(3, "PostToolUse", tool="Read", tid="t2", what="b"))
+    assert rows_by_agent(b)["main"].doing == "Read a"
+
+
+def test_duration_falls_back_to_the_clock_and_failures_show():
+    b = Board()
+    b.apply(ev(10, "PreToolUse", tool="Bash", tid="t1", what="x"))
+    b.apply(ev(13.5, "PostToolUseFailure", tool="Bash", tid="t1", what="x", fail=True))
+    r = rows_by_agent(b)["main"]
+    assert r.last_ms == 3500 and r.last_fail
+
+
+def test_session_end_ends_every_row():
+    b = Board()
+    b.apply(ev(1, "SubagentStart", agent="builder", aid="a1"))
+    b.apply(ev(2, "UserPromptSubmit"))
+    b.apply(ev(3, "SessionEnd"))
+    assert {r.status for r in b.rows()} == {"ended"}
+
+
+def test_rows_from_many_sessions_and_hiding_finished():
+    b = Board()
+    b.apply(ev(1, "UserPromptSubmit", sid="s1", proj="Drawer"))
+    b.apply(ev(1, "UserPromptSubmit", sid="s2", proj="Armada"))
+    b.apply(ev(2, "SubagentStart", sid="s1", agent="builder", aid="a1"))
+    b.apply(ev(3, "SubagentStop", sid="s1", agent="builder", aid="a1"))
+    assert len(b.rows()) == 3
+    assert len(b.rows(hide_finished=True)) == 2
+    assert [r.proj for r in b.rows(project="Armada")] == ["Armada"]
+
+
+def test_label_adds_a_short_id_only_when_a_project_has_two_sessions():
+    labels = label_sessions({"aaaa1111": "Drawer", "bbbb2222": "Drawer", "cccc3333": "Armada"})
+    assert labels == {"aaaa1111": "Drawer·aaaa", "bbbb2222": "Drawer·bbbb", "cccc3333": "Armada"}
+
+
+def test_ago():
+    assert [ago(s) for s in (4, 59, 61, 3599, 3600, 7322)] == ["4s", "59s", "1m", "59m", "1h00", "2h02"]
+
+
+def test_log_line():
+    line = log_line(ev(0, "PostToolUse", agent="builder", tool="Bash", what="npm test", ms=1200), "Drawer")
+    assert "Drawer" in line and "builder" in line and "Bash" in line and "npm test" in line and "1.2s" in line
+
+
+def test_tail_reads_only_whole_new_lines_from_every_file(tmp_path):
+    a, b = tmp_path / "a.jsonl", tmp_path / "b.jsonl"
+    a.write_text(json.dumps(ev(2, "Stop", sid="a")) + "\n")
+    b.write_text(json.dumps(ev(1, "Stop", sid="b")) + "\n" + '{"t": 3, "ev": "Pre')  # half-written line
+    tail = Tail(tmp_path)
+    assert [r["sid"] for r in tail.read()] == ["b", "a"]  # merged in time order
+    with open(b, "a") as f:
+        f.write('ToolUse", "sid": "b", "proj": "x", "agent": "main"}\n')
+    assert [r["ev"] for r in tail.read()] == ["PreToolUse"]
+    assert tail.read() == []
+
+
+def test_tail_skips_bad_lines(tmp_path):
+    (tmp_path / "a.jsonl").write_text("not json\n" + json.dumps(ev(1, "Stop")) + "\n")
+    assert len(Tail(tmp_path).read()) == 1
+
+
+def test_tail_since_skips_older_events(tmp_path):
+    (tmp_path / "a.jsonl").write_text(json.dumps(ev(1, "Stop")) + "\n" + json.dumps(ev(100, "Stop")) + "\n")
+    assert [r["t"] for r in Tail(tmp_path, since=50).read()] == [100]
