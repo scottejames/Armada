@@ -9,14 +9,15 @@ Plan from a look at similar open-source tools (agents-observe, Claude-Code-Agent
 - [x] **Alerts**: waiting for you, stalled, failure bursts, through `notify`, from the board or `armada alerts`; one sender at a time.
 - [x] **Tokens and context per session and agent**, read from the session transcripts (counts only): context % on each row (known windows only), yellow then red as it fills.
 - [x] **Select an agent or subagent and see more about what it's doing** (Scott's request): the detail panel under the board, with the board cut to 80 columns.
-- [ ] **Better done signal:** each subagent's `.meta.json` has a `finished` flag; use it alongside the handback.
+- [x] **Better done signal:** a subagent is done when its `.meta.json` says `"finished": true`; handback and 10 quiet minutes stay as fallbacks.
 - [ ] **`armada install` / `armada uninstall`**: shows the exact `settings.json` change and asks before writing it.
-- [ ] **`armada stats`**: counts, failures and typical durations per project and tool over 7 days.
 
 ## Then (if the board proves useful)
 - [ ] **A panel beside the chat** (level 2): the same events shown in a Claude Code plugin panel, one line per running agent.
 - [ ] **Label by the work, not only the start folder:** when a session edits files in another project, show both (`FamilyBrain → Armada`).
-- [ ] **Run alerts as a service** (systemd user unit), so they don't need a terminal open.
+
+## Not doing
+- A systemd service for alerts, and an `armada stats` command: everything stays inside the board (Scott, Dec 2026).
 
 ## Maybe later
 - [ ] **A browser dashboard** (level 3) with a timeline per agent and replay of past runs.

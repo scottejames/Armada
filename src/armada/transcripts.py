@@ -8,6 +8,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from armada.store import FINISHED, Board
+
 CLAUDE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
 # Context windows that are known for sure, by model id; others show a count but no percentage.
 WINDOWS = {"claude-opus-5-5": 1_000_000}
@@ -58,7 +60,7 @@ class Transcripts:
         self.usage: dict[tuple[str, str], Usage] = {}
         self.paths: dict[tuple[str, str], Path] = {}
         self.pos: dict[Path, int] = {}
-        self.tasks: dict[Path, str] = {}
+        self.tasks: dict[tuple[str, str], str] = {}
 
     def _path(self, sid: str, aid: str) -> Path | None:
         key = (sid, aid)
@@ -70,18 +72,32 @@ class Transcripts:
             self.paths[key] = found
         return self.paths[key]
 
-    def task(self, sid: str, aid: str) -> str:
-        """A subagent's task, as its description in the `.meta.json` beside its transcript; "" if unknown."""
+    def _meta(self, sid: str, aid: str) -> tuple[dict, float]:
+        """A subagent's `.meta.json` beside its transcript, and when it last changed; ({}, 0) if there's none yet."""
         path = self._path(sid, aid) if aid else None
         if path is None:
-            return ""
-        if path not in self.tasks:
-            try:
-                meta = json.loads(path.with_name(f"agent-{aid}.meta.json").read_text())
-                self.tasks[path] = str(meta.get("description") or "") if isinstance(meta, dict) else ""
-            except (OSError, ValueError):
+            return {}, 0.0
+        meta_path = path.with_name(f"agent-{aid}.meta.json")
+        try:
+            meta = json.loads(meta_path.read_text())
+            return (meta, meta_path.stat().st_mtime) if isinstance(meta, dict) else ({}, 0.0)
+        except (OSError, ValueError):
+            return {}, 0.0
+
+    def task(self, sid: str, aid: str) -> str:
+        """A subagent's task, as its description in its `.meta.json`; "" if unknown."""
+        if (sid, aid) not in self.tasks:
+            meta, _ = self._meta(sid, aid)
+            if not meta:
                 return ""  # not written yet: try again next time
-        return self.tasks[path]
+            self.tasks[(sid, aid)] = str(meta.get("description") or "")
+        return self.tasks[(sid, aid)]
+
+    def finished(self, sid: str, aid: str) -> float | None:
+        """When a subagent finished, by the `"finished": true` in its `.meta.json`; None if not (yet) marked."""
+        meta, changed = self._meta(sid, aid)
+        return changed if meta.get("finished") is True else None
+
 
     def get(self, sid: str, aid: str = "") -> Usage | None:
         """The latest counts for a session (aid "") or one of its subagents; None if no transcript is found."""
@@ -113,3 +129,13 @@ def tokens(n: int) -> str:
     if n < 1_000_000:
         return f"{n // 1000}k"
     return f"{n / 1_000_000:.1f}".removesuffix(".0") + "M"
+
+
+def mark_finished(board: Board, transcripts: Transcripts) -> None:
+    """Mark done every subagent whose `.meta.json` says it has finished: Claude Code's own record, surer than
+    SubagentStop (not always sent) or the handback. Rows already finished aren't read again."""
+    for row in board.rows():
+        if row.aid and row.status not in FINISHED:
+            when = transcripts.finished(row.sid, row.aid)
+            if when is not None:
+                board.finish(row.sid, row.aid, max(when, row.seen))

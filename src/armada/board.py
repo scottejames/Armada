@@ -14,7 +14,7 @@ from textual.widgets import DataTable, Footer, Header, Static
 from armada.alerts import NOTIFY, Alerts, send, take_lock
 from armada.hook import LOG_DIR
 from armada.store import HISTORY_HOURS, Board, Row, Tail, ago, label_sessions, shown_status
-from armada.transcripts import ALARM_AT, WARN_AT, Transcripts, Usage, tokens
+from armada.transcripts import ALARM_AT, WARN_AT, Transcripts, Usage, mark_finished, tokens
 
 STATUS_STYLE = {"working": "bold green", "waiting": "yellow", "idle": "cyan", "done": "dim", "ended": "dim"}
 # Fixed columns, (name, width); Activity takes what's left. DataTable pads each column by one on both sides.
@@ -138,6 +138,7 @@ class ArmadaApp(App):
     def refresh_rows(self) -> None:
         for r in self.tail.read():
             self.state.apply(r)
+        mark_finished(self.state, self.transcripts)
         now = time.time()
         labels = label_sessions(self.state.sessions())
         self.check_alerts(labels, now)

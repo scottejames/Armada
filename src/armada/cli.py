@@ -39,9 +39,12 @@ def stream(project: str | None, since: float) -> None:
 
 
 def list_sessions(since: float) -> None:
+    from armada.transcripts import Transcripts, mark_finished
+
     board = Board()
     for r in Tail(LOG_DIR, since=time.time() - since).read():
         board.apply(r)
+    mark_finished(board, Transcripts())
     labels, now = label_sessions(board.sessions()), time.time()
     live = {}
     for row in board.rows(hide_finished=True, now=now):
@@ -58,7 +61,9 @@ def watch_alerts(wait: float, dry_run: bool) -> None:
 
     if not dry_run and not shutil.which(NOTIFY):
         sys.exit(f"armada alerts: can't find the {NOTIFY} command (set ARMADA_NOTIFY, or use --dry-run)")
-    board, alerts = Board(), Alerts(Rules(wait_after=wait))
+    from armada.transcripts import Transcripts, mark_finished
+
+    board, alerts, transcripts = Board(), Alerts(Rules(wait_after=wait)), Transcripts()
     tail = Tail(LOG_DIR, since=time.time() - HISTORY_HOURS * 3600)
     print(f"Watching for alerts (waiting over {ago(wait)}, stalls, failure bursts). Ctrl+C to stop.", flush=True)
     beat, lock, told = 0.0, None, False
@@ -66,6 +71,7 @@ def watch_alerts(wait: float, dry_run: bool) -> None:
         while True:
             for r in tail.read():
                 board.apply(r)
+            mark_finished(board, transcripts)
             now, labels = time.time(), label_sessions(board.sessions())
             first = not alerts.primed
             if not dry_run and not lock:

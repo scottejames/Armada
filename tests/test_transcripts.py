@@ -129,3 +129,42 @@ def test_detail_lays_out_the_row_as_labelled_lines():
                      "Session s1abcdef… folder Drawer"):
         assert expected in text
     assert text.index("✗ Bash b") < text.index("✓ Read a")  # newest first
+
+
+def subagent_files(root, finished=None):
+    main = session_file(root)
+    main.write_text("")
+    sub = main.parent / "s1" / "subagents" / "agent-a1.jsonl"
+    sub.parent.mkdir(parents=True, exist_ok=True)
+    sub.write_text("")
+    meta = {"description": "Write tests"} | ({} if finished is None else {"finished": finished})
+    (sub.parent / "agent-a1.meta.json").write_text(json.dumps(meta))
+
+
+def test_finished_only_when_the_meta_file_says_true(tmp_path):
+    t = Transcripts(tmp_path)
+    assert t.finished("s1", "a1") is None  # no files at all
+    subagent_files(tmp_path)  # older meta files have no flag
+    assert t.finished("s1", "a1") is None
+    subagent_files(tmp_path, finished=False)
+    assert t.finished("s1", "a1") is None
+    subagent_files(tmp_path, finished=True)
+    assert t.finished("s1", "a1") > 0 and t.finished("s1", "") is None
+
+
+def test_a_subagent_marked_finished_is_done_on_the_board(tmp_path):
+    from armada.store import Board
+    from armada.transcripts import mark_finished
+
+    b = Board()
+    b.apply({"t": 1, "ev": "UserPromptSubmit", "sid": "s1", "proj": "Drawer", "agent": "main"})
+    b.apply({"t": 2, "ev": "PreToolUse", "sid": "s1", "proj": "Drawer", "agent": "builder", "aid": "a1",
+             "tool": "Bash", "tid": "t1", "what": "npm test"})  # no SubagentStop, no handback
+    t = Transcripts(tmp_path)
+    subagent_files(tmp_path, finished=False)
+    mark_finished(b, t)
+    assert {r.agent: r.status for r in b.rows()} == {"main": "working", "builder": "working"}
+    subagent_files(tmp_path, finished=True)
+    mark_finished(b, t)
+    assert {r.agent: r.status for r in b.rows()} == {"main": "working", "builder": "done"}
+    assert [r.agent for r in b.rows(hide_finished=True)] == ["main"]

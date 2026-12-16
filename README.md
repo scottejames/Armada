@@ -36,7 +36,7 @@ Only one armada sends at a time (it holds `~/.cache/armada/alerts.lock`), so two
 2. It appends one JSON line to **that session's own file** in `~/.cache/armada/<session>.jsonl`. Several CLIs can run at once without sharing a file. Files older than 7 days are removed when a session starts.
 3. **The viewer** (`armada`, Textual) reads every file, merges the events in time order and works out each agent's state (`src/armada/store.py`).
 
-Claude Code doesn't send `SubagentStart` or `SubagentStop` for every agent (2.1.348 sent neither for a web-fetch agent), so a subagent also counts as done after its last step, `SubagentHandback`, or once it has been silent for 10 minutes. A session silent for 30 minutes shows as quiet.
+Claude Code doesn't send `SubagentStart` or `SubagentStop` for every agent (2.1.348 sent neither for a web-fetch agent), so a subagent also counts as done when the `.meta.json` file Claude Code keeps beside its transcript says `"finished": true`, after its last step (`SubagentHandback`), or once it has been silent for 10 minutes. A session silent for 30 minutes shows as quiet.
 
 A session is labelled by the folder it started in. A session started in one project but working in another shows under the first; the file paths in each line show where it's working.
 

@@ -68,10 +68,8 @@ class Board:
 
     def apply(self, r: dict) -> None:
         ev, t = r.get("ev"), r.get("t", 0.0)
-        if ev == "SubagentStop":
-            row = self._row(r, create=False)  # internal agents stop without ever starting: skip them
-            if row:
-                row.status, row.since, row.doing, row.seen = "done", t, "", t
+        if ev == "SubagentStop":  # internal agents stop without ever starting: finish skips them
+            self.finish(r["sid"], r.get("aid", ""), t)
             return
         if ev == "SessionEnd":
             for row in self._rows.values():
@@ -91,8 +89,7 @@ class Board:
             row.open[r.get("tid", f"_{t}")] = (_label(r), t)
             row.status, row.doing, row.since = "working", _label(r), t
         elif ev in ("PostToolUse", "PostToolUseFailure") and row.aid and r.get("tool") == HANDBACK:
-            row.status, row.since, row.doing = "done", t, ""
-            row.open.clear()
+            self.finish(row.sid, row.aid, t)
         elif ev in ("PostToolUse", "PostToolUseFailure"):
             _, start = row.open.pop(r.get("tid", ""), ("", t))
             if r.get("fail"):
@@ -105,6 +102,13 @@ class Board:
                 row.doing, row.since = max(row.open.values(), key=lambda v: v[1])
             else:
                 row.doing, row.since = "", t
+
+    def finish(self, sid: str, aid: str, t: float) -> None:
+        """Mark one agent done from outside the hook events (its transcript says it finished)."""
+        row = self._rows.get((sid, aid))
+        if row and row.status not in FINISHED:
+            row.status, row.since, row.doing, row.seen = "done", t, "", t
+            row.open.clear()
 
     def rows(self, project: str | None = None, hide_finished: bool = False, now: float | None = None) -> list[Row]:
         now = time.time() if now is None else now

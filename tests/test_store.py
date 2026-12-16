@@ -196,3 +196,17 @@ def test_rows_keep_their_last_five_steps_failures_and_start():
     r = rows_by_agent(b)["main"]
     assert [s[1] for s in r.recent] == [f"Bash step {i}" for i in range(2, 7)]
     assert r.recent[-1][3] is True and (r.failed, r.started) == (1, 10)
+
+
+def test_finish_marks_one_agent_done_and_leaves_ended_or_unknown_rows_alone():
+    b = Board()
+    b.apply(ev(1, "SubagentStart", agent="builder", aid="a1"))
+    b.apply(ev(2, "PreToolUse", agent="builder", aid="a1", tool="Bash", tid="t1", what="x"))
+    b.finish("s1", "a1", 5)
+    r = rows_by_agent(b)["builder"]
+    assert (r.status, r.since, r.doing, r.open) == ("done", 5, "", {})
+    b.finish("s1", "nope", 6)  # no such row: nothing created
+    assert len(b.rows()) == 1
+    b.apply(ev(7, "SessionEnd"))
+    b.finish("s1", "a1", 8)
+    assert rows_by_agent(b)["builder"].status == "ended"
