@@ -60,6 +60,8 @@ def to_record(p: dict, now: float) -> dict:
     }
     if p.get("agent_id"):
         r["aid"] = str(p["agent_id"])
+    if r["ev"] in ("SessionStart", "UserPromptSubmit", "SubagentStart") and p.get("cwd"):
+        r["cwd"] = _home(str(p["cwd"]))  # the folder's path, so the board can tell when work is elsewhere
     if p.get("tool_name"):
         r["tool"] = str(p["tool_name"])
         if p.get("tool_use_id"):

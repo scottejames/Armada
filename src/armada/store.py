@@ -1,5 +1,6 @@
 """Reading Armada's log files and working out who is doing what. No UI here, so it's all testable."""
 import json
+import re
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -33,6 +34,7 @@ class Row:
     failed: int = 0  # failed tool calls in all
     started: float = 0.0  # first event seen
     recent: deque = field(default_factory=lambda: deque(maxlen=RECENT))  # (time, step, ms, failed), oldest first
+    work: str = ""  # the sibling project folder its latest file step was in; "" for its own folder
 
 
 def shown_status(row: Row, now: float) -> str:
@@ -48,6 +50,32 @@ def is_finished(row: Row, now: float) -> bool:
     return status in FINISHED or (status == "quiet" and bool(row.aid))
 
 
+def step_path(r: dict) -> str:
+    """The path a step works in: a file it reads or edits, where it searches, or a command's leading `cd`."""
+    tool, what = r.get("tool", ""), r.get("what", "")
+    if tool in ("Read", "Write", "Edit", "NotebookEdit"):
+        return what
+    if tool in ("Grep", "Glob") and " in " in what:
+        return what.rsplit(" in ", 1)[1]
+    if tool == "Bash" and (m := re.match(r"cd\s+(['\"]?)([^'\"\s;&]+)\1\s*(?:&&|;|$)", what)):
+        return m[2]
+    return ""
+
+
+def work_folder(start: str, path: str) -> str | None:
+    """Which project a path is in, seen from the folder a session started in: "" for that folder itself, the
+    name of a sibling folder (~/Projects/FamilyBrain -> ~/Projects/Armada gives "Armada"), None for anywhere
+    else (/tmp, notes), which doesn't change what the board shows."""
+    if not start or not path.startswith(("~/", "/")):
+        return None
+    if path == start or path.startswith(start.rstrip("/") + "/"):
+        return ""
+    parent = start.rsplit("/", 1)[0]
+    if parent not in ("", "~") and path.startswith(parent + "/"):
+        return path[len(parent) + 1:].split("/")[0]
+    return None
+
+
 def _label(r: dict) -> str:
     return f"{r.get('tool', '')} {r.get('what', '')}".strip()
 
@@ -57,6 +85,7 @@ class Board:
 
     def __init__(self):
         self._rows: dict[tuple[str, str], Row] = {}
+        self.starts: dict[str, str] = {}  # session -> path of the folder it started in
 
     def _row(self, r: dict, create: bool = True) -> Row | None:
         key = (r["sid"], r.get("aid", ""))
@@ -78,6 +107,11 @@ class Board:
             return
         row = self._row(r)
         row.seen = t
+        if r.get("cwd") and not row.aid:
+            self.starts.setdefault(row.sid, r["cwd"])
+        where = work_folder(self.starts.get(row.sid, ""), step_path(r) or r.get("cwd", ""))
+        if where is not None:
+            row.work = where
         if ev == "SessionStart":
             row.status, row.since = "idle", t
         elif ev in ("UserPromptSubmit", "SubagentStart"):

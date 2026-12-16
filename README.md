@@ -38,7 +38,7 @@ Only one armada sends at a time (it holds `~/.cache/armada/alerts.lock`), so two
 
 Claude Code doesn't send `SubagentStart` or `SubagentStop` for every agent (2.1.348 sent neither for a web-fetch agent), so a subagent also counts as done when the `.meta.json` file Claude Code keeps beside its transcript says `"finished": true`, after its last step (`SubagentHandback`), or once it has been silent for 10 minutes. A session silent for 30 minutes shows as quiet.
 
-A session is labelled by the folder it started in. A session started in one project but working in another shows under the first; the file paths in each line show where it's working.
+A session is labelled by the folder it started in. When its latest file step (a file it reads or edits, a search, or a command starting `cd`) is in a sibling folder, the board shows both, like `Fami…→Armada`, and the panel says "Working in Armada (started in FamilyBrain)". Steps outside (/tmp, notes) don't change it. For this the hook also records the start folder's path (home as `~`) on session start, each prompt and subagent start.
 
 ## What's logged, and what isn't
 Logged: time, event, session id, the session's folder name, agent type and id, tool name, how long it took, whether it failed, and a short summary: a file path (home shown as `~`), a command's first line (at most 100 characters), a search pattern, a subagent's type and description, a web page's site name, a skill's name.

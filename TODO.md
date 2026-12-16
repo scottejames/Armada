@@ -14,7 +14,7 @@ Plan from a look at similar open-source tools (agents-observe, Claude-Code-Agent
 
 ## Then (if the board proves useful)
 - [ ] **A panel beside the chat** (level 2): the same events shown in a Claude Code plugin panel, one line per running agent.
-- [ ] **Label by the work, not only the start folder:** when a session edits files in another project, show both (`FamilyBrain → Armada`).
+- [x] **Label by the work, not only the start folder:** `Fami…→Armada` in the Session cell, "Working in" in the panel.
 
 ## Not doing
 - A systemd service for alerts, and an `armada stats` command: everything stays inside the board (Scott, Dec 2026).

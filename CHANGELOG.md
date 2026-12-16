@@ -3,6 +3,7 @@
 What changed in Armada, newest first.
 
 ## Unreleased
+- **Label by the work:** when a session's latest file step is in a sibling project folder, its Session cell shows both (`Fami…→Armada`) and the panel says where it's working. The hook now records the start folder's path (home as `~`) on session start, prompts and subagent start.
 - **Subagents finish on Claude Code's own record:** a subagent is done as soon as its `.meta.json` says `"finished": true`, on the board, in alerts and in `armada sessions`. The handback and 10 silent minutes stay as fallbacks.
 - **The board fits 80 columns, with a detail panel.** Six columns (Session, Agent, Status, For, Ctx, Activity); Activity joins "doing now" and "last done" and is cut to fit. Arrow keys pick a row and a panel below lays it out in full: task, doing, last done, steps and failures, context, tokens written, last 5 steps, session. `d` or Enter show or hide it. Replaces the Doing now, Last done, Tools, Context and Out columns.
 - **Tokens on the board:** Context (tokens in use, with a percentage when the model's window is known, yellow at 70%, red at 85%) and Out (tokens written) for every session and subagent, read from Claude Code's transcripts. Counts only, never text. `ARMADA_CONTEXT_LIMIT` sets the window by hand.

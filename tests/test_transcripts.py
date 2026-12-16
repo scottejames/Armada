@@ -168,3 +168,18 @@ def test_a_subagent_marked_finished_is_done_on_the_board(tmp_path):
     mark_finished(b, t)
     assert {r.agent: r.status for r in b.rows()} == {"main": "working", "builder": "done"}
     assert [r.agent for r in b.rows(hide_finished=True)] == ["main"]
+
+
+def test_session_cell_shows_where_it_started_and_where_it_works():
+    from armada.board import session_cell
+
+    assert str(session_cell("FamilyBrain", "Armada")) == "Fami…→Armada"
+    assert str(session_cell("Armada", "")) == "Armada" and str(session_cell("Armada", "Armada")) == "Armada"
+    assert len(str(session_cell("FamilyBrain", "AVeryLongProjectName"))) == 12
+
+
+def test_detail_says_where_a_session_is_working():
+    row = Row("s1", "FamilyBrain", "main", status="working", work="Armada")
+    console = Console(width=80, record=True)
+    console.print(detail(row, "FamilyBrain", None, "", now=1))
+    assert "Working in Armada (started in FamilyBrain)" in " ".join(console.export_text().split())

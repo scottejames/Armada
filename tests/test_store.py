@@ -210,3 +210,46 @@ def test_finish_marks_one_agent_done_and_leaves_ended_or_unknown_rows_alone():
     b.apply(ev(7, "SessionEnd"))
     b.finish("s1", "a1", 8)
     assert rows_by_agent(b)["builder"].status == "ended"
+
+
+def test_step_path_finds_where_a_step_works():
+    from armada.store import step_path
+
+    assert step_path({"tool": "Edit", "what": "~/Projects/Armada/x.py"}) == "~/Projects/Armada/x.py"
+    assert step_path({"tool": "Grep", "what": "def main in ~/Projects/Armada/src"}) == "~/Projects/Armada/src"
+    assert step_path({"tool": "Bash", "what": "cd ~/Projects/Armada && git log"}) == "~/Projects/Armada"
+    assert step_path({"tool": "Bash", "what": "cd '/srv/x'; ls"}) == "/srv/x"
+    assert step_path({"tool": "Bash", "what": "git log"}) == ""
+    assert step_path({"tool": "WebFetch", "what": "example.com"}) == ""
+
+
+def test_work_folder_is_a_sibling_of_the_start_folder():
+    from armada.store import work_folder
+
+    start = "~/Projects/FamilyBrain"
+    assert work_folder(start, "~/Projects/FamilyBrain/notes/a.md") == ""
+    assert work_folder(start, "~/Projects/Armada/src/x.py") == "Armada"
+    assert work_folder(start, "~/Projects/FamilyBrainOld/x") == "FamilyBrainOld"
+    assert work_folder(start, "/tmp/scratch/x") is None and work_folder(start, "~/Notes/a.md") is None
+    assert work_folder(start, "relative/x") is None and work_folder("", "~/Projects/Armada") is None
+    assert work_folder("~/Drawer", "~/Armada/x") is None  # a folder straight under home has no siblings
+
+
+def test_a_session_working_in_another_project_shows_it_and_side_trips_dont_count():
+    b = Board()
+    b.apply(ev(1, "UserPromptSubmit", proj="FamilyBrain", cwd="~/Projects/FamilyBrain"))
+    b.apply(ev(2, "PreToolUse", proj="FamilyBrain", tool="Edit", tid="t1", what="~/Projects/Armada/src/x.py"))
+    b.apply(ev(3, "PreToolUse", proj="FamilyBrain", tool="Read", tid="t2", what="/tmp/scratch/notes"))
+    b.apply(ev(4, "PreToolUse", proj="FamilyBrain", agent="builder", aid="a1", tool="Bash", tid="t3",
+               what="cd ~/Projects/Drawer && npm test"))
+    rows = rows_by_agent(b)
+    assert rows["main"].work == "Armada" and rows["builder"].work == "Drawer"
+    b.apply(ev(5, "PreToolUse", proj="FamilyBrain", tool="Read", tid="t4", what="~/Projects/FamilyBrain/a.md"))
+    assert rows_by_agent(b)["main"].work == ""
+
+
+def test_old_logs_without_a_start_path_show_no_work_folder():
+    b = Board()
+    b.apply(ev(1, "UserPromptSubmit"))
+    b.apply(ev(2, "PreToolUse", tool="Edit", tid="t1", what="~/Projects/Armada/x.py"))
+    assert rows_by_agent(b)["main"].work == ""

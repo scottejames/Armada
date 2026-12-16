@@ -142,3 +142,11 @@ def test_main_never_fails_on_bad_input(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(hook, "LOG_DIR", tmp_path)
     assert hook.main("not json") == 0
     assert hook.main("{}") == 0
+
+
+def test_start_folder_path_is_kept_on_start_prompt_and_subagent_events_only(monkeypatch):
+    monkeypatch.setenv("HOME", "/home/sam")
+    for ev in ("SessionStart", "UserPromptSubmit", "SubagentStart"):
+        assert hook.to_record(payload(hook_event_name=ev), now=1.0)["cwd"] == "~/Projects/Drawer"
+    for ev in ("PreToolUse", "PostToolUse", "Stop", "SessionEnd"):
+        assert "cwd" not in hook.to_record(payload(hook_event_name=ev, tool_name="Bash"), now=1.0)

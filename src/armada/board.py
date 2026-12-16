@@ -34,6 +34,14 @@ def activity_width(screen_width: int) -> int:
     return max(MIN_ACTIVITY, screen_width - used)
 
 
+def session_cell(label: str, work: str, width: int = 12) -> Text:
+    """The session's name, or where it started → where it's working, the second kept whole where it can be."""
+    if not work or work == label:
+        return fit(label, width)
+    keep = min(len(work), width - 4)
+    return fit(label, width - 1 - keep) + Text("→") + fit(work, keep)
+
+
 def step(label: str, ms: float | None, failed: bool) -> Text:
     """A finished step: ✓ or a red ✗, then the step and how long it took."""
     out = Text()
@@ -75,6 +83,8 @@ def detail(row: Row, label: str, usage: Usage | None, task: str, now: float) -> 
     head.append(f"   {status} {ago(now - row.since)}", style=STATUS_STYLE.get(status, "dim"))
     if task:
         grid.add_row("Task", task)
+    if row.work and row.work != row.proj:
+        grid.add_row("Working in", f"{row.work} (started in {row.proj})")
     if row.status == "working":
         grid.add_row("Doing", row.doing or Text("thinking…", style="italic"))
     if row.last:
@@ -157,7 +167,7 @@ class ArmadaApp(App):
             key, label = f"{row.sid}/{row.aid}", labels.get(row.sid, row.proj)
             status = shown_status(row, now)
             table.add_row(
-                fit(label if row.sid != last_sid else "", 12),
+                session_cell(label, row.work) if row.sid != last_sid else Text(""),
                 fit(("↳ " if row.aid else "") + row.agent, 12),
                 Text(status, style=STATUS_STYLE.get(status, "dim")),
                 ago(now - row.since),
