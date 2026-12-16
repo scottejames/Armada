@@ -108,7 +108,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
         prog="armada",
         description="Live view of Claude Code agents and subagents.",
         epilog="armada [PROJECT] opens the board; armada log [PROJECT] [--since 1h] streams; armada sessions lists; "
-               "armada alerts sends phone alerts.",
+               "armada alerts sends phone alerts; armada install / uninstall adds or removes the hook.",
     )
     sub = ap.add_subparsers(dest="cmd")
     bp = sub.add_parser("board", help="the full-screen board (the default)")
@@ -123,7 +123,9 @@ def parse(argv: list[str]) -> argparse.Namespace:
     ap_.add_argument("--wait", type=parse_since, default=parse_since("5m"),
                      help="alert when Claude has waited for you this long (default 5m)")
     ap_.add_argument("--dry-run", action="store_true", help="print alerts instead of sending them")
-    if not argv or argv[0] not in ("board", "log", "sessions", "alerts", "-h", "--help"):
+    sub.add_parser("install", help="add Armada's hook to Claude Code's settings.json (shows the change, asks first)")
+    sub.add_parser("uninstall", help="remove Armada's hook from Claude Code's settings.json (shows the change, asks first)")
+    if not argv or argv[0] not in ("board", "log", "sessions", "alerts", "install", "uninstall", "-h", "--help"):
         argv = ["board", *argv]  # `armada` and `armada PROJECT` open the board
     return ap.parse_args(argv)
 
@@ -137,6 +139,10 @@ def main(argv: list[str] | None = None) -> None:
         list_sessions(args.since)
     elif args.cmd == "alerts":
         watch_alerts(args.wait, args.dry_run)
+    elif args.cmd in ("install", "uninstall"):
+        from armada import install
+
+        install.install() if args.cmd == "install" else install.uninstall()
     else:
         from armada.board import ArmadaApp
 

@@ -50,15 +50,16 @@ Never logged: prompts, Claude's replies, file contents, edits, tool output, erro
 ## Install
 ```
 uv tool install --editable ~/Projects/Armada
+armada install
 ```
-Then add the hook to `~/.claude/settings.json`, under `"hooks"`, for each of `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Stop`, `SubagentStart` and `SubagentStop`:
+`armada install` adds Armada's hook to `~/.claude/settings.json` for each of `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Stop`, `SubagentStart` and `SubagentStop`. It shows the exact change and asks before writing, keeps the old file as `settings.json.armada-backup`, and touches nothing else. Each entry looks like this:
 ```json
 { "hooks": [ { "type": "command", "command": "/usr/bin/python3 $HOME/Projects/Armada/src/armada/hook.py", "async": true } ] }
 ```
 Sessions already open pick it up when restarted.
 
 ## Remove
-1. Delete the `"hooks"` entries above from `~/.claude/settings.json`.
+1. `armada uninstall` (shows the change and asks first; removes only Armada's entries)
 2. `uv tool uninstall armada`
 3. `rm -r ~/.cache/armada`
 

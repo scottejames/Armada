@@ -10,7 +10,7 @@ Plan from a look at similar open-source tools (agents-observe, Claude-Code-Agent
 - [x] **Tokens and context per session and agent**, read from the session transcripts (counts only): context % on each row (known windows only), yellow then red as it fills.
 - [x] **Select an agent or subagent and see more about what it's doing** (Scott's request): the detail panel under the board, with the board cut to 80 columns.
 - [x] **Better done signal:** a subagent is done when its `.meta.json` says `"finished": true`; handback and 10 quiet minutes stay as fallbacks.
-- [ ] **`armada install` / `armada uninstall`**: shows the exact `settings.json` change and asks before writing it.
+- [x] **`armada install` / `armada uninstall`**: shows the exact `settings.json` change and asks before writing it.
 
 ## Then (if the board proves useful)
 - [ ] **A panel beside the chat** (level 2): the same events shown in a Claude Code plugin panel, one line per running agent.
