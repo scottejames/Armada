@@ -10,7 +10,7 @@ FINISHED = ("done", "ended")
 QUIET_AFTER = 30 * 60  # a session with no event for this long is shown as quiet
 SUBAGENT_QUIET_AFTER = 10 * 60  # a subagent goes quiet sooner, and is then treated as finished
 FAIL_MEMORY = 3600  # how long a row remembers its failed tool calls (for failure alerts)
-HISTORY_HOURS = 12  # how far back the board, the session list and alerts read on start
+HISTORY_HOURS = 12  # how far back the board and the session list read on start
 RECENT = 5  # steps each row remembers for the detail panel
 HANDBACK = "SubagentHandback"  # a subagent's last tool call: Claude Code doesn't always send SubagentStop
 
@@ -171,11 +171,12 @@ def ago(seconds: float) -> str:
     return f"{s // 3600}h{s % 3600 // 60:02d}"
 
 
-def log_line(r: dict, label: str) -> str:
+def log_line(r: dict) -> str:
+    """One event as a line of the board's log view: time, agent, event, what, how long."""
     when = time.strftime("%H:%M:%S", time.localtime(r.get("t", 0)))
     took = f" ({r['ms'] / 1000:.1f}s)" if "ms" in r else ""
     fail = " FAILED" if r.get("fail") else ""
-    return f"{when}  {label:<16} {r.get('agent', 'main'):<14} {r.get('ev', ''):<18} {_label(r)}{took}{fail}"
+    return f"{when}  {r.get('agent', 'main'):<12} {r.get('ev', ''):<18} {_label(r)}{took}{fail}"
 
 
 class Tail:

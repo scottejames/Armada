@@ -1,7 +1,8 @@
-"""The full-screen board: one row per session and agent, fitting 80 columns, with a detail panel for the
-selected row. Also sends phone alerts."""
+"""The full-screen board: one row per session and agent, fitting 80 columns, with a panel under the table for
+the selected row (its detail, or its session's event log). Also sends phone alerts."""
 import shutil
 import time
+from collections import deque
 from functools import partial
 
 from rich.console import Group
@@ -13,13 +14,14 @@ from textual.widgets import DataTable, Footer, Header, Static
 
 from armada.alerts import NOTIFY, Alerts, send, take_lock
 from armada.hook import LOG_DIR
-from armada.store import HISTORY_HOURS, Board, Row, Tail, ago, label_sessions, shown_status
+from armada.store import HISTORY_HOURS, Board, Row, Tail, ago, label_sessions, log_line, shown_status
 from armada.transcripts import ALARM_AT, WARN_AT, Transcripts, Usage, mark_finished, tokens
 
 STATUS_STYLE = {"working": "bold green", "waiting": "yellow", "idle": "cyan", "done": "dim", "ended": "dim"}
 # Fixed columns, (name, width); Activity takes what's left. DataTable pads each column by one on both sides.
 COLUMNS = [("Session", 12), ("Agent", 12), ("Status", 7), ("For", 4), ("Ctx", 4)]
 MIN_ACTIVITY = 12
+LOG_LINES = 50  # events kept per session for the log view
 
 
 def fit(text: str | Text, width: int) -> Text:
@@ -104,6 +106,14 @@ def detail(row: Row, label: str, usage: Usage | None, task: str, now: float) -> 
     return Group(head, grid)
 
 
+def log_view(events, label: str, height: int) -> Group:
+    """The session's latest events, newest at the bottom, as many as fit; failures in red."""
+    head = Text(f"{label} · log", style="bold")
+    lines = [Text(log_line(r), style="bold red" if r.get("fail") else "", no_wrap=True, overflow="ellipsis")
+             for r in list(events)[-max(height - 1, 1):]]
+    return Group(head, *(lines or [Text("No events yet.", style="dim")]))
+
+
 class ArmadaApp(App):
     TITLE = "Armada"
     CSS = """
@@ -113,6 +123,7 @@ class ArmadaApp(App):
     BINDINGS = [
         ("q", "quit", "Quit"),
         ("d", "toggle_detail", "Detail"),
+        ("l", "toggle_log", "Log"),
         ("h", "toggle_finished", "Finished"),
         ("p", "next_project", "Project"),
         ("a", "all_projects", "All"),
@@ -128,7 +139,8 @@ class ArmadaApp(App):
         self.alert_lock, self.last_alert = None, ""
         self.transcripts = Transcripts()
         self.selected: str | None = None  # row key, "<session>/<agent id>", kept across refreshes
-        self.show_detail, self.width = True, 0
+        self.show_detail, self.show_log, self.width = True, False, 0
+        self.events: dict[str, deque] = {}  # session -> its latest events, for the log view
         self.shown: dict[str, tuple[Row, str]] = {}  # row key -> (row, session label) as last drawn
 
     def compose(self) -> ComposeResult:
@@ -148,6 +160,7 @@ class ArmadaApp(App):
     def refresh_rows(self) -> None:
         for r in self.tail.read():
             self.state.apply(r)
+            self.events.setdefault(r["sid"], deque(maxlen=LOG_LINES)).append(r)
         mark_finished(self.state, self.transcripts)
         now = time.time()
         labels = label_sessions(self.state.sessions())
@@ -198,7 +211,10 @@ class ArmadaApp(App):
             return
         picked = self.shown.get(self.selected or "") or next(iter(self.shown.values()), None)
         panel.display = self.show_detail and picked is not None
-        if panel.display:
+        if panel.display and self.show_log:
+            row, label = picked
+            panel.update(log_view(self.events.get(row.sid, ()), label, int(self.size.height * 0.6) - 1))
+        elif panel.display:
             row, label = picked
             panel.update(detail(row, label, self.transcripts.get(row.sid, row.aid),
                                 self.transcripts.task(row.sid, row.aid), now))
@@ -224,6 +240,12 @@ class ArmadaApp(App):
 
     def action_toggle_detail(self) -> None:
         self.show_detail = not self.show_detail
+        self.show_selected(time.time())
+
+    def action_toggle_log(self) -> None:
+        """Switch the panel between the detail and the selected session's log, showing it if hidden."""
+        self.show_log = not self.show_log or not self.show_detail
+        self.show_detail = True
         self.show_selected(time.time())
 
     def action_toggle_finished(self) -> None:

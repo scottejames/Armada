@@ -102,8 +102,8 @@ def test_ago():
 
 
 def test_log_line():
-    line = log_line(ev(0, "PostToolUse", agent="builder", tool="Bash", what="npm test", ms=1200), "Drawer")
-    assert "Drawer" in line and "builder" in line and "Bash" in line and "npm test" in line and "1.2s" in line
+    line = log_line(ev(0, "PostToolUse", agent="builder", tool="Bash", what="npm test", ms=1200))
+    assert "builder" in line and "Bash" in line and "npm test" in line and "1.2s" in line
 
 
 def test_tail_reads_only_whole_new_lines_from_every_file(tmp_path):

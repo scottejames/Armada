@@ -1,4 +1,5 @@
 import asyncio
+import io
 import json
 import time
 
@@ -7,21 +8,21 @@ from textual.widgets import DataTable
 
 from armada import board as board_module
 from armada.board import ArmadaApp
-from armada.cli import parse, parse_since
-
-
-def test_parse_since():
-    assert [parse_since(s) for s in ("45s", "30m", "2h", "1d")] == [45, 1800, 7200, 86400]
-    with pytest.raises(Exception):
-        parse_since("soon")
+from armada.cli import parse
 
 
 def test_commands():
     assert parse([]).cmd == "board" and parse([]).project is None
     assert parse(["FamilyBrain"]).project == "FamilyBrain"
-    log = parse(["log", "Armada", "--since", "1h"])
-    assert (log.cmd, log.project, log.since) == ("log", "Armada", 3600)
-    assert parse(["sessions"]).cmd == "sessions"
+    assert parse(["sessions", "--json"]).cmd == "sessions"
+    assert parse(["install"]).cmd == "install" and parse(["uninstall"]).cmd == "uninstall"
+
+
+def test_log_alerts_and_plain_sessions_are_gone_into_the_board():
+    assert parse(["log"]).project == "log"  # no longer a command: read as a project name for the board
+    assert parse(["alerts"]).project == "alerts"
+    with pytest.raises(SystemExit):
+        parse(["sessions"])  # only the JSON form is left, for the panel
 
 
 @pytest.fixture(autouse=True)
@@ -84,22 +85,15 @@ def test_board_shows_sessions_agents_and_hides_finished(tmp_path, monkeypatch):
     asyncio.run(run())
 
 
-def test_alerts_command():
-    args = parse(["alerts", "--wait", "10m", "--dry-run"])
-    assert (args.cmd, args.wait, args.dry_run) == ("alerts", 600, True)
-    default = parse(["alerts"])
-    assert (default.wait, default.dry_run) == (300, False)
-
-
-def test_sessions_list_shows_a_silent_session_as_quiet(tmp_path, monkeypatch, capsys):
+def test_sessions_json_shows_a_silent_session_as_quiet(tmp_path, monkeypatch, capsys):
     from armada import cli
 
     monkeypatch.setattr(cli, "LOG_DIR", tmp_path)
     with open(tmp_path / "s1.jsonl", "w") as f:
         f.write(json.dumps({"t": time.time() - 3600, "ev": "UserPromptSubmit", "sid": "s1", "proj": "Drawer",
                             "agent": "main"}) + "\n")
-    cli.list_sessions(12 * 3600)
-    assert capsys.readouterr().out.split()[:2] == ["Drawer", "quiet"]
+    cli.sessions_json()
+    assert [(r["session"], r["status"]) for r in json.loads(capsys.readouterr().out)] == [("Drawer", "quiet")]
 
 
 def test_no_alerts_flag():
@@ -234,8 +228,40 @@ def test_sessions_json_gives_each_running_agent_as_the_board_writes_it(tmp_path,
                                        "what": "~/Projects/Armada/x.py"}),
                  ("s1", "PreToolUse", {"proj": "FamilyBrain", "agent": "household", "aid": "a1", "tool": "Bash",
                                        "tid": "t2", "what": "ls"}))
-    cli.list_sessions(3600, as_json=True)
+    cli.sessions_json()
     rows = json.loads(capsys.readouterr().out)
     assert rows[0] == {"session": "FamilyBrain→Armada", "agent": "main", "subagent": False, "status": "working",
                        "for": "0s", "ctx": "", "activity": "Edit ~/Projects/Armada/x.py"}
     assert (rows[1]["agent"], rows[1]["subagent"], rows[1]["activity"]) == ("household", True, "Bash ls")
+
+
+def test_log_view_shows_the_selected_rows_session_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(board_module, "LOG_DIR", tmp_path)
+    write_events(tmp_path,
+                 ("s1", "UserPromptSubmit", {}),
+                 ("s1", "PostToolUseFailure", {"tool": "Bash", "what": "npm test", "fail": True}),
+                 ("s2", "PreToolUse", {"proj": "Armada", "tool": "Read", "tid": "t1", "what": "notes.md"}))
+
+    async def check(app, pilot):
+        panel = app.query_one("#detail")
+        await pilot.press("l")
+        text = panel_text(app)
+        assert "Armada · log" in text and "Read notes.md" in text  # first row: Armada
+        assert "npm test" not in text  # Drawer's events stay out
+        await pilot.press("down")
+        text = panel_text(app)
+        assert "Drawer · log" in text and "Bash npm test FAILED" in text and "notes.md" not in text
+        await pilot.press("l")
+        assert "Steps" in panel_text(app)  # back to the detail
+        await pilot.press("d", "l")  # hidden, then l shows the log
+        assert panel.display and "· log" in panel_text(app)
+
+    run_board(ArmadaApp(), check)
+
+
+def panel_text(app):
+    from rich.console import Console
+
+    console = Console(width=200, record=True, file=io.StringIO())
+    console.print(app.query_one("#detail").content)
+    return console.export_text()

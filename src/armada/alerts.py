@@ -1,4 +1,4 @@
-"""Phone alerts: when an agent waits for you, stalls, or keeps failing. Sent while the board or `armada alerts` runs.
+"""Phone alerts: when an agent waits for you, stalls, or keeps failing. Sent while the board runs.
 
 The rules are pure (board state and a clock in, messages out) so they can be tested; sending is a
 separate command, `notify` by default, given a title and one short line. Messages carry project
@@ -11,7 +11,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from armada.store import Board, ago, shown_status
+from armada.store import Board, ago
 
 NOTIFY = os.environ.get("ARMADA_NOTIFY", "notify")
 LOCK_NAME = "alerts.lock"
@@ -27,7 +27,6 @@ class Rules:
 
 
 FORGET_AFTER = 24 * 3600  # drop the record of an alert sent this long ago
-HEARTBEAT = 5 * 60  # `armada alerts` prints a still-watching line this often
 
 
 class Alerts:
@@ -71,19 +70,6 @@ class Alerts:
                 out.append((f"Claude {kind}: {who}", message))
         self.primed = True
         return out
-
-    def watching(self, board: Board, labels: dict[str, str], now: float) -> list[str]:
-        """One line per live session: its state, and a note when its current wait or stall won't alert again."""
-        lines = []
-        for row in board.rows(hide_finished=True, now=now):
-            if row.aid:
-                continue
-            line = f"{labels.get(row.sid, row.proj):<24} {shown_status(row, now)} {ago(now - row.since)}"
-            spell = {"waiting": row.since, "working": row.seen}.get(row.status)
-            if (row.sid, "", "stalled" if row.status == "working" else row.status, spell) in self.sent:
-                line += "  (already alerted or already true at start: no alert until the next one)"
-            lines.append(line)
-        return lines
 
 
 def send(title: str, message: str, command: str = NOTIFY) -> bool:

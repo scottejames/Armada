@@ -6,15 +6,11 @@ A live view of what Claude Code is doing, across every session you have open: wh
 armada                      # the board: one row per session and agent, updated every second
 armada FamilyBrain          # the board, one project only
 armada --no-alerts          # the board without phone alerts
-armada log                  # every event as it happens (last 10 minutes first)
-armada log Drawer --since 1h
-armada sessions             # what's running now
-armada alerts               # phone alerts while it runs (--wait 10m, --dry-run)
 ```
 
-The board fits an 80-column terminal: Session (named once, its subagents under it), Agent, Status, For, Ctx and Activity (what it's doing now, or the last step it finished, ✓ or a red ✗; cut with … to fit, longer on a wider terminal). Below it, a panel shows the selected row in full: a subagent's task, what it's doing, its last step, steps and failures, context, tokens written, its last 5 steps and its session.
+The board fits an 80-column terminal: Session (named once, its subagents under it), Agent, Status, For, Ctx and Activity (what it's doing now, or the last step it finished, ✓ or a red ✗; cut with … to fit, longer on a wider terminal). Below it, a panel shows the selected row in full: a subagent's task, what it's doing, its last step, steps and failures, context, tokens written, its last 5 steps and its session. `l` switches the panel to the selected session's log: its latest events (up to 50, as many as fit), newest at the bottom, failures in red; `l` again goes back.
 
-Keys: arrows pick a row, `d` or Enter show or hide the panel, `q` quit, `h` show or hide finished agents and ended sessions, `p` next project, `a` all projects.
+Keys: arrows pick a row, `d` or Enter show or hide the panel, `l` detail or log, `q` quit, `h` show or hide finished agents and ended sessions, `p` next project, `a` all projects.
 
 ## Beside the chat
 `/armada` in Claude Code opens a pane beside the chat with one line per running agent: session, agent, status and how long, context, and what it's doing. It asks `armada sessions --json` every 2 seconds while the pane is open (nothing runs while it's closed), so it always agrees with the board. The mod is in `mod/armada-panel/`; to install it for every session:
@@ -35,9 +31,7 @@ The board sends a phone alert, through the `notify` command, when:
 
 A wait or stall already going on when the board opens doesn't alert; the next one does. The board's subtitle shows whether alerts are on and the last one sent. `armada --no-alerts` turns them off.
 
-`armada alerts` does the same without the board, in a plain terminal (`--wait 10m` to change the wait, `--dry-run` to print instead of send). On start it lists the sessions it sees and marks any whose wait was already going on; every 5 minutes it prints a still-watching line.
-
-Only one armada sends at a time (it holds `~/.cache/armada/alerts.lock`), so two boards, or a board and `armada alerts`, never alert twice; if that one closes, another takes over. Alerts name the project and agent, nothing else, and are only sent while an armada is open. Set `ARMADA_NOTIFY` to use another command (it's given a title and a message).
+Only one board sends at a time (it holds `~/.cache/armada/alerts.lock`), so two boards never alert twice; if that one closes, another takes over. Alerts name the project and agent, nothing else, and are only sent while a board is open. Set `ARMADA_NOTIFY` to use another command (it's given a title and a message).
 
 ## How it works
 1. **A hook** (`src/armada/hook.py`) runs on each Claude Code event: session start and end, each prompt, before and after each tool, subagent start and stop, and stop. It runs in the background (`async`), so it never slows a session, and uses only the standard library, so it starts in about 40 ms.
