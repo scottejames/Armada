@@ -26,10 +26,13 @@ The Ctx column shows how full each session's and subagent's context is; the pane
 ## Plan usage
 The board's subtitle and the top of the `/armada` panel show how much of your plan you've used: `Session 23% · Week 41%` (the 5-hour and 7-day limits). If the figures are more than 5 minutes old, `(as of 14:05)` says when they're from. A window that has reset since is left out.
 
-Claude Code gives these figures only to a status line command, not to hooks or transcripts, and only on Pro, Max and Ultra plans, after a session's first reply. So a status line script saves them to `~/.cache/armada/usage.json` (`{"saved_at": …, "five_hour": {"used_percentage": …, "resets_at": …}, "seven_day": {…}}`, percentages and times only) each time it runs, and Armada reads that file (`src/armada/usage.py`). Any status line script can write it; without one the usage is simply not shown. Set the status line in `~/.claude/settings.json` with `refreshInterval` so the figures stay fresh while a session is idle:
+Claude Code gives these figures only to a status line command, not to hooks or transcripts, and only on Pro, Max and Ultra plans, after a session's first reply. So Armada comes with one, `src/armada/statusline.py` (standard library only, like the hook). It shows the line under the chat, `Session 23% · resets 14:00 │ Week 41% · resets Mon 09:00` (green, yellow at 70%, red at 90%), and saves the figures to `~/.cache/armada/usage.json` (`{"saved_at": …, "five_hour": {"used_percentage": …, "resets_at": …}, "seven_day": {…}}`, percentages and times only), which the board and panel read (`src/armada/usage.py`). Without a status line writing that file, the usage is simply not shown.
+
+`armada install` doesn't set the status line, since you may have your own. Add it to `~/.claude/settings.json` yourself; `refreshInterval` keeps the figures fresh while a session is idle:
 ```json
-"statusLine": { "type": "command", "command": "$HOME/.local/bin/claude-statusline", "refreshInterval": 30 }
+"statusLine": { "type": "command", "command": "/usr/bin/python3 $HOME/Projects/Armada/src/armada/statusline.py", "refreshInterval": 30 }
 ```
+To keep your own status line instead, have it write `usage.json` in the same form.
 
 ## Alerts
 The board sends a phone alert, through the `notify` command, when:
