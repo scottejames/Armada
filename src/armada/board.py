@@ -15,6 +15,7 @@ from textual.widgets import DataTable, Footer, Header, Static
 from armada.alerts import NOTIFY, Alerts, send, take_lock
 from armada.hook import LOG_DIR
 from armada.store import HISTORY_HOURS, Board, Row, Tail, ago, label_sessions, log_line, shown_status
+from armada import usage
 from armada.transcripts import ALARM_AT, WARN_AT, Transcripts, Usage, mark_finished, tokens
 
 STATUS_STYLE = {"working": "bold green", "waiting": "yellow", "idle": "cyan", "done": "dim", "ended": "dim"}
@@ -194,7 +195,7 @@ class ArmadaApp(App):
         self.selected = keep if keep in self.shown else None
         self.show_selected(now)
         self.sub_title = " · ".join(filter(None, [
-            self.project or "all projects", "hiding finished" if self.hide_finished else "", self.alert_note()]))
+            usage.current(now), self.project or "all projects", "hiding finished" if self.hide_finished else "", self.alert_note()]))
 
     def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
         if event.row_key.value in self.shown:

@@ -9,8 +9,8 @@ export type AgentLine = {
   activity: string
 }
 
-/** What the panel shows: the latest lines, or why there are none. */
-export type Fleet = { lines: AgentLine[]; problem: string }
+/** What the panel shows: the latest lines and plan usage (`Session 23% · Week 41%`, or ''), or why there are none. */
+export type Fleet = { lines: AgentLine[]; usage: string; problem: string }
 
 declare module 'claude-code' {
   interface PluginState {

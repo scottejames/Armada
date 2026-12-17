@@ -4,11 +4,11 @@ import type { Register } from 'claude-code'
 import type { AgentLine, Fleet } from '../types'
 
 // Armada beside the chat. Every 2 seconds while the pane is open it asks `armada sessions --json` (the same
-// logic as the board, so the two always agree) and draws one line per running agent.
+// logic as the board, so the two always agree) and draws plan usage, then one line per running agent.
 const PANE = 'armada'
 const EVERY_MS = 2000
-const fleet = atom({ plugin: 'armada-panel', key: 'fleet' } as const, { lines: [], problem: '' }, {
-  shape: 'fleet-1', // change when AgentLine's fields change: declines what an earlier version stored
+const fleet = atom({ plugin: 'armada-panel', key: 'fleet' } as const, { lines: [], usage: '', problem: '' }, {
+  shape: 'fleet-2', // change when AgentLine's fields change: declines what an earlier version stored
 })
 const STATUS_COLOR: Record<string, string> = { working: 'success', waiting: 'warning', quiet: 'inactive' }
 
@@ -28,7 +28,7 @@ export const register: Register = on => {
         const out = await $.process.run(['armada', 'sessions', '--json'])
         got = parseFleet(out.exitCode, out.stdout)
       } catch {
-        got = { lines: [], problem: CANT_RUN }
+        got = { lines: [], usage: '', problem: CANT_RUN }
       }
       await update($, fleet, () => got)
     }
@@ -46,12 +46,13 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text } = $.ui.resolve(e)
-    const { lines, problem } = await read($, fleet)
-    const room = Math.max(1, (e.viewport?.rows ?? 24) - 2)
+    const { lines, usage, problem } = await read($, fleet)
+    const room = Math.max(1, (e.viewport?.rows ?? 24) - 2 - (usage ? 1 : 0))
     if (problem) return <Text color="error">{problem}</Text>
-    if (lines.length === 0) return <Text dimColor>No agents running.</Text>
     return (
       <Box flexDirection="column">
+        {usage ? <Text dimColor wrap="truncate-end">{usage}</Text> : null}
+        {lines.length === 0 ? <Text dimColor>No agents running.</Text> : null}
         {lines.slice(0, room).map(line => {
           const [who, state, rest] = lineText(line)
           return (
@@ -68,14 +69,17 @@ export const register: Register = on => {
 
 const CANT_RUN = "Can't run armada: install it with uv tool install (see Armada's README)."
 
-/** `armada sessions --json`'s answer as the panel's lines, or the problem to show instead. */
+const UNEXPECTED: Fleet = { lines: [], usage: '', problem: 'armada sent something unexpected.' }
+
+/** `armada sessions --json`'s answer as the panel's lines and usage, or the problem to show instead. */
 export function parseFleet(exitCode: number, stdout: string): Fleet {
-  if (exitCode !== 0) return { lines: [], problem: 'armada sessions failed: is Armada up to date?' }
+  if (exitCode !== 0) return { lines: [], usage: '', problem: 'armada sessions failed: is Armada up to date?' }
   try {
-    const lines = JSON.parse(stdout)
-    return Array.isArray(lines) ? { lines, problem: '' } : { lines: [], problem: 'armada sent something unexpected.' }
+    const got = JSON.parse(stdout)
+    if (!got || !Array.isArray(got.agents)) return UNEXPECTED
+    return { lines: got.agents, usage: typeof got.usage === 'string' ? got.usage : '', problem: '' }
   } catch {
-    return { lines: [], problem: 'armada sent something unexpected.' }
+    return UNEXPECTED
   }
 }
 

@@ -13,7 +13,7 @@ The board fits an 80-column terminal: Session (named once, its subagents under i
 Keys: arrows pick a row, `d` or Enter show or hide the panel, `l` detail or log, `q` quit, `h` show or hide finished agents and ended sessions, `p` next project, `a` all projects.
 
 ## Beside the chat
-`/armada` in Claude Code opens a pane beside the chat with one line per running agent: session, agent, status and how long, context, and what it's doing. It asks `armada sessions --json` every 2 seconds while the pane is open (nothing runs while it's closed), so it always agrees with the board. The mod is in `mod/armada-panel/`; to install it for every session:
+`/armada` in Claude Code opens a pane beside the chat with your plan usage (see below) at the top, then one line per running agent: session, agent, status and how long, context, and what it's doing. It asks `armada sessions --json` every 2 seconds while the pane is open (nothing runs while it's closed), so it always agrees with the board. The mod is in `mod/armada-panel/`; to install it for every session:
 ```
 claude plugin marketplace add ~/Projects/Armada
 claude plugin install armada-panel
@@ -22,6 +22,14 @@ It's read from this folder, so edits arrive with `/reload-plugins`. Remove with 
 
 ## Tokens
 The Ctx column shows how full each session's and subagent's context is; the panel adds the exact count and the tokens it has written. They come from Claude Code's own transcripts (`~/.claude/projects/`), since hooks don't report tokens: Armada reads only the counts in each response, never the text, and stores nothing. Ctx is a percentage when the model's window is known (Opus 5.5: 1M), yellow at 70% and red at 85%; for other models it's the token count. A subagent's task comes from the small `.meta.json` file Claude Code keeps beside its transcript. Set `ARMADA_CONTEXT_LIMIT` (in tokens) to use your own window. Forked subagents start with their parent's context, so they begin near its size.
+
+## Plan usage
+The board's subtitle and the top of the `/armada` panel show how much of your plan you've used: `Session 23% · Week 41%` (the 5-hour and 7-day limits). If the figures are more than 5 minutes old, `(as of 14:05)` says when they're from. A window that has reset since is left out.
+
+Claude Code gives these figures only to a status line command, not to hooks or transcripts, and only on Pro, Max and Ultra plans, after a session's first reply. So a status line script saves them to `~/.cache/armada/usage.json` (`{"saved_at": …, "five_hour": {"used_percentage": …, "resets_at": …}, "seven_day": {…}}`, percentages and times only) each time it runs, and Armada reads that file (`src/armada/usage.py`). Any status line script can write it; without one the usage is simply not shown. Set the status line in `~/.claude/settings.json` with `refreshInterval` so the figures stay fresh while a session is idle:
+```json
+"statusLine": { "type": "command", "command": "$HOME/.local/bin/claude-statusline", "refreshInterval": 30 }
+```
 
 ## Alerts
 The board sends a phone alert, through the `notify` command, when:

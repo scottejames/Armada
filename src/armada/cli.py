@@ -1,4 +1,4 @@
-"""armada: the board.  armada sessions --json: running agents, for the panel.  armada install / uninstall: the hook."""
+"""armada: the board.  armada sessions --json: running agents and plan usage, for the panel.  armada install / uninstall: the hook."""
 import argparse
 import json
 import sys
@@ -9,7 +9,8 @@ from armada.store import HISTORY_HOURS, Board, Tail, ago, label_sessions, shown_
 
 
 def sessions_json() -> None:
-    """Print the board's running agents as one JSON list (the panel beside the chat reads this)."""
+    """Print the board's running agents and plan usage as one JSON object (the panel beside the chat reads this)."""
+    from armada import usage
     from armada.transcripts import Transcripts, mark_finished
 
     board, transcripts = Board(), Transcripts()
@@ -17,7 +18,8 @@ def sessions_json() -> None:
         board.apply(r)
     mark_finished(board, transcripts)
     labels, now = label_sessions(board.sessions()), time.time()
-    print(json.dumps(rows_json(board.rows(hide_finished=True, now=now), labels, transcripts, now), ensure_ascii=False))
+    agents = rows_json(board.rows(hide_finished=True, now=now), labels, transcripts, now)
+    print(json.dumps({"agents": agents, "usage": usage.current(now)}, ensure_ascii=False))
 
 
 def rows_json(rows, labels: dict[str, str], transcripts, now: float) -> list[dict]:
@@ -47,7 +49,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     bp.add_argument("project", nargs="?", help="only this project (the folder a session started in)")
     bp.add_argument("--no-alerts", dest="alerts", action="store_false", help="don't send phone alerts from the board")
     sp = sub.add_parser("sessions", help="running agents as JSON, for the panel beside the chat")
-    sp.add_argument("--json", action="store_true", required=True, help="one JSON list of running agents")
+    sp.add_argument("--json", action="store_true", required=True, help="running agents and plan usage, as one JSON object")
     sub.add_parser("install", help="add Armada's hook to Claude Code's settings.json (shows the change, asks first)")
     sub.add_parser("uninstall", help="remove Armada's hook from Claude Code's settings.json (shows the change, asks first)")
     if not argv or argv[0] not in ("board", "sessions", "install", "uninstall", "-h", "--help"):

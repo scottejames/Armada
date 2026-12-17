@@ -17,6 +17,8 @@ Plan from a look at similar open-source tools (agents-observe, Claude-Code-Agent
 - [x] **Label by the work, not only the start folder:** `Fami…→Armada` in the Session cell, "Working in" in the panel.
 - [x] **Everything in the board:** the event log is a view in the board (`l`); `armada log`, `armada alerts` and the plain session list are gone.
 
+- [x] **Plan usage, session and week** (Scott's request, Dec 2026): in the board's subtitle and the panel, from a status line script's `usage.json`.
+
 ## Not doing
 - A systemd service for alerts, and an `armada stats` command: everything stays inside the board (Scott, Dec 2026).
 

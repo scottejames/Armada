@@ -42,6 +42,16 @@ def no_real_transcripts(monkeypatch, tmp_path):
     monkeypatch.setattr(board_module, "Transcripts", lambda: Transcripts(tmp_path / "claude"))
 
 
+@pytest.fixture(autouse=True)
+def usage_file(monkeypatch, tmp_path):
+    """The board and the panel's JSON read plan usage from a file: point them at one in the test folder."""
+    from armada import usage
+
+    path = tmp_path / "usage.json"
+    monkeypatch.setattr(usage, "USAGE_FILE", path)
+    return path
+
+
 def write_events(folder, *events):
     now = time.time()
     for sid, ev, extra in events:
@@ -93,7 +103,7 @@ def test_sessions_json_shows_a_silent_session_as_quiet(tmp_path, monkeypatch, ca
         f.write(json.dumps({"t": time.time() - 3600, "ev": "UserPromptSubmit", "sid": "s1", "proj": "Drawer",
                             "agent": "main"}) + "\n")
     cli.sessions_json()
-    assert [(r["session"], r["status"]) for r in json.loads(capsys.readouterr().out)] == [("Drawer", "quiet")]
+    assert [(r["session"], r["status"]) for r in json.loads(capsys.readouterr().out)["agents"]] == [("Drawer", "quiet")]
 
 
 def test_no_alerts_flag():
@@ -229,7 +239,9 @@ def test_sessions_json_gives_each_running_agent_as_the_board_writes_it(tmp_path,
                  ("s1", "PreToolUse", {"proj": "FamilyBrain", "agent": "household", "aid": "a1", "tool": "Bash",
                                        "tid": "t2", "what": "ls"}))
     cli.sessions_json()
-    rows = json.loads(capsys.readouterr().out)
+    got = json.loads(capsys.readouterr().out)
+    assert got["usage"] == ""  # no figures saved yet
+    rows = got["agents"]
     assert rows[0] == {"session": "FamilyBrain→Armada", "agent": "main", "subagent": False, "status": "working",
                        "for": "0s", "ctx": "", "activity": "Edit ~/Projects/Armada/x.py"}
     assert (rows[1]["agent"], rows[1]["subagent"], rows[1]["activity"]) == ("household", True, "Bash ls")
@@ -265,3 +277,20 @@ def panel_text(app):
     console = Console(width=200, record=True, file=io.StringIO())
     console.print(app.query_one("#detail").content)
     return console.export_text()
+
+
+def test_board_and_panel_json_show_plan_usage(tmp_path, monkeypatch, capsys, usage_file):
+    from armada import cli
+
+    monkeypatch.setattr(board_module, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(cli, "LOG_DIR", tmp_path)
+    now = time.time()
+    usage_file.write_text(json.dumps({"saved_at": now, "five_hour": {"used_percentage": 23.5, "resets_at": now + 3600},
+                                      "seven_day": {"used_percentage": 41.2, "resets_at": now + 86400}}))
+    cli.sessions_json()
+    assert json.loads(capsys.readouterr().out) == {"agents": [], "usage": "Session 24% · Week 41%"}
+
+    async def check(app, pilot):
+        assert app.sub_title.startswith("Session 24% · Week 41% · all projects")
+
+    run_board(ArmadaApp(), check)

@@ -3,6 +3,7 @@
 What changed in Armada, newest first.
 
 ## Unreleased
+- **Plan usage on the board and panel:** `Session 23% · Week 41%` in the board's subtitle and at the top of the `/armada` panel, read from `~/.cache/armada/usage.json`, which a Claude Code status line script writes (Claude Code gives plan usage only to the status line). Older than 5 minutes shows `(as of HH:MM)`; a window past its reset is left out. `armada sessions --json` now gives `{"agents": [...], "usage": "..."}` instead of a bare list.
 - **Everything in the board.** `l` switches the panel under the table to the selected session's log (its latest events, failures in red). `armada log`, `armada alerts` and the plain `armada sessions` list are gone: the board shows and sends all of it. `armada sessions --json` stays for the panel beside the chat.
 - **A panel beside the chat** (`mod/armada-panel/`, a Claude Code mod): `/armada` opens a pane with one line per running agent, refreshed every 2 seconds from `armada sessions --json` while it's open. `armada sessions --json` is new, giving each row as the board writes it.
 - **`armada install` / `armada uninstall`:** add or remove Armada's hook in `~/.claude/settings.json`. Shows the exact change, asks first, keeps a backup, writes all at once, and touches only Armada's own entries. Running install twice changes nothing.
